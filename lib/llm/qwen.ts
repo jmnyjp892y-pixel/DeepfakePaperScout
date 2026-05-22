@@ -203,7 +203,7 @@ function defaultAbstractAnalysis(label: string, message = "AI 摘要级相关性
     userNeed: "",
     abstractSummary: message,
     matchPoints: "",
-    limitations: "",
+    limitations: "AI 摘要级分析暂不可用，当前只能基于标题/本地字段判断，尚无法确认论文是否在摘要中覆盖用户关注的具体方法、实验和数据集证据。",
     finalLabelReason: label,
   };
 }
@@ -216,7 +216,7 @@ function defaultSectionAnalysis(message = "AI 局部章节证据分析暂不可�
     matchedSections: [],
     evidenceSummary: message,
     matchPoints: "",
-    limitations: "",
+    limitations: "AI 局部章节证据分析暂不可用，当前尚未基于方法、实验、数据集、消融和泛化片段验证该论文与用户诉求的精确匹配程度。",
     finalDecision: "fallback",
   };
 }
@@ -321,6 +321,26 @@ function buildPrompt(
 3. 只能返回一个 JSON 数组；不要 markdown；不要 \`\`\`json；不要解释文字；不要在 JSON 前后添加任何内容。
 4. 所有字段必须存在；找不到证据时使用空字符串或空数组。
 5. label 只能是 strong、extended、not_recommended。
+
+不足点（limitations）字段强约束：
+1. abstractRelevanceAnalysis.limitations 必须输出具体内容，不允许为空字符串、"暂未生成"、"无"、"无明显不足"、"未发现不足"、"N/A"、"none"、"no limitation"。
+2. sectionRelevanceAnalysis.limitations 同样必须输出具体内容，不允许上述空泛表述。
+3. 即使 label 为 strong，也必须指出论文相对用户诉求的边界或待验证点。
+4. 不足点应从以下角度选择 1-3 个具体说明：
+   - 是否缺少跨数据集泛化验证
+   - 是否缺少消融实验
+   - 是否没有说明使用的具体频域工具（如 FFT、DCT、Wavelet、Curvelet）
+   - 是否只做图像级检测，没有视频级时序验证
+   - 是否只关注空间特征，缺少频域、时序或音视频联合证据
+   - 是否缺少鲁棒性实验（如压缩、模糊、低清晰度、社交媒体降质）
+   - 是否缺少公开代码或复现细节
+   - 是否只在少数数据集上验证
+   - 是否只支持分类检测，不支持伪造区域定位
+   - 是否与用户需求只是部分匹配
+5. 不同 label 下的不足点要求：
+   - label=strong：写"仍需补充验证的边界"，例如"虽方法与空间 - 频域融合高度相关，但摘要/章节未充分说明跨数据集泛化、消融实验或真实压缩场景下的鲁棒性"
+   - label=extended：写"为什么只是扩展阅读而不是强相关"，例如"虽涉及 deepfake detection，但没有明确使用空间 - 频域联合特征，或缺少与用户细分需求直接对应的方法证据"
+   - label=not_recommended：写"为什么不推荐"，例如"标题或摘要仅泛泛涉及 detection，未覆盖用户关注的空间域、频域、时序、泛化或局部伪影分析"
 
 用户输入：
 ${userInput}

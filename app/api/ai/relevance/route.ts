@@ -44,8 +44,7 @@ function chunkArray<T>(items: T[], chunkSize: number): T[][] {
 
 function createFallbackResult(
   paper: AIRelevanceRequest["papers"][number],
-  keywords: string,
-  reason: string
+  keywords: string
 ): PaperRelevanceResult {
   const keywordTokens = keywords
     .toLowerCase()
@@ -69,7 +68,7 @@ function createFallbackResult(
       userNeed: "",
       abstractSummary: "AI 摘要级相关性分析暂不可用。",
       matchPoints: "",
-      limitations: reason,
+      limitations: "AI 摘要级分析暂不可用，当前只能基于标题/本地字段判断，尚无法确认论文是否在摘要中覆盖用户关注的具体方法、实验和数据集证据。",
       finalLabelReason: "fallback",
     },
     sectionRelevanceAnalysis: {
@@ -78,7 +77,7 @@ function createFallbackResult(
       matchedSections: [],
       evidenceSummary: "AI 局部章节证据分析暂不可用。",
       matchPoints: "",
-      limitations: reason,
+      limitations: "AI 局部章节证据分析暂不可用，当前尚未基于方法、实验、数据集、消融和泛化片段验证该论文与用户诉求的精确匹配程度。",
       finalDecision: "fallback",
     },
   };
@@ -130,7 +129,7 @@ export async function POST(request: NextRequest) {
       console.log("[ai/relevance] Qwen API 不可用，返回 fallback");
       return NextResponse.json<AIRelevanceResponse>({
         results: papers.map((paper) =>
-          createFallbackResult(paper, keywords, "DASHSCOPE_API_KEY 未配置")
+          createFallbackResult(paper, keywords)
         ),
         source: "local-title-fallback",
         shouldFallbackToLocal: false,
@@ -176,7 +175,7 @@ export async function POST(request: NextRequest) {
           fallbackBatchIds.push(missingPapers.map((paper) => paper.id));
           mergedResults.push(
             ...missingPapers.map((paper) =>
-              createFallbackResult(paper, keywords, "Qwen 未返回该论文结果")
+              createFallbackResult(paper, keywords)
             )
           );
         }
@@ -193,7 +192,7 @@ export async function POST(request: NextRequest) {
         const errorMessage = error instanceof Error ? error.message : "未知错误";
         fallbackBatchIds.push(batchIds);
         mergedResults.push(
-          ...batch.map((paper) => createFallbackResult(paper, keywords, errorMessage))
+          ...batch.map((paper) => createFallbackResult(paper, keywords))
         );
 
         console.warn("[ai/relevance] batch fallback", {
