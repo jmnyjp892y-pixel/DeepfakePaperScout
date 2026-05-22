@@ -1,0 +1,15 @@
+{
+  "checkedAt": "2026-05-22T06:45:00.000Z",
+  "currentPdfCount": 51,
+  "currentNumberedPdfCount": 8,
+  "currentUnnumberedPdfCount": 43,
+  "planRenameCount": 43,
+  "expectedRenameCountFromScan": 42,
+  "expectedRange": "P009-P050",
+  "actualRange": "P009-P051",
+  "isConsistent": false,
+  "extraFilesInPlan": ["面部微表情.pdf"],
+  "suspiciousFiles": [],
+  "reason": "Step 0 扫描报告中的 unnumberedPdfs 数组实际包含 43 个文件（从 136730055.pdf 到 面部微表情.pdf），但 reported 的 unnumberedPdfCount 字段错误地写为 42。这导致预期编号范围计算为 P009-P050 (8+42=50)，而实际 rename plan 正确地为 43 个文件分配了 P009-P051 (8+43=51)。当前实际目录中有 51 个 PDF 文件，比 Step 0 扫描时多 1 个（新增 2512.08042v3.pdf）。Step 0 扫描报告中的 totalPdfCount=50 和 unnumberedPdfCount=42 是计数错误，实际应为 51 和 43。",
+  "recommendation": "建议重新生成 Step 0 扫描报告，修正计数错误。然后重新生成 Step 1 重命名计划，确保：totalPdfCount=51, unnumberedPdfCount=43, totalPlanned=43, endId=P051。或者，如果希望保持 50 篇论文的目标，可以移除 1 个非论文文件或重复文件（如 Nguyen_LAA-Net... (1).pdf），然后再重新生成计划。"
+}

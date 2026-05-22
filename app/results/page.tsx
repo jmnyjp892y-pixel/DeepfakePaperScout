@@ -92,7 +92,7 @@ export default function ResultsPage() {
       }),
       ...(activeCriteria.startYear && { startYear: activeCriteria.startYear }),
       ...(activeCriteria.endYear && { endYear: activeCriteria.endYear }),
-      maxResults: "20",
+      maxResults: "50",
     });
 
     const apiUrl = `/api/local-papers/search?${params.toString()}`;
@@ -153,6 +153,30 @@ export default function ResultsPage() {
           }
         }
 
+        // 先展示本地检索结果，避免 AI relevance / synthesis 慢导致页面一直停留在 loading
+        if (!cancelled) {
+          setPapers(localPapers);
+          setDataSource(localDataSource);
+          setWarningMessage(localWarningMessage);
+          setLoading(false);
+
+          const filteredLocalForDebug = filterPapers(localPapers, activeTab);
+          setDebugInfo({
+            lastApiUrl: apiUrl,
+            requestKeywords,
+            localStorageSearchConditions: localStorageJson,
+            apiPapersCount,
+            resolvedPapersCount: localPapers.length,
+            filteredPapersCount: filteredLocalForDebug.length,
+            activeTab,
+            dataSource: localDataSource,
+            warningMessage: localWarningMessage,
+            firstPaperTitle: localPapers[0]?.title || "(无)",
+          });
+
+          console.log("[results] local papers displayed first:", localPapers.length);
+        }
+
         // 第二阶段：如果有本地检索结果，尝试调用 AI 相关性判断
         let finalPapers: Paper[];
         let finalDataSource: typeof dataSource = localDataSource;
@@ -198,7 +222,7 @@ export default function ResultsPage() {
               errorMessage = "QWEN_TIMEOUT";
               console.log("[results] AI 超时，回退本地结果");
             } else if (
-              aiData.source === "qwen" &&
+              (aiData.source === "qwen" || aiData.source === "qwen_partial_fallback" || aiData.source === "qwen-partial-fallback") &&
               Array.isArray(aiData.results) &&
               aiData.results.length > 0
             ) {

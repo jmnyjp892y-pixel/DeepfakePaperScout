@@ -1,0 +1,20 @@
+{
+  "executedAt": "2026-05-22T16:12:20+08:00",
+  "reportType": "step3_import_report_reconstructed",
+  "beforeCount": 8,
+  "addedCount": 43,
+  "afterCount": 51,
+  "addedRange": "P009-P051",
+  "backupFile": "public/paper/papers.before-enrich-51.20260522161220.json",
+  "oldRecordsRange": "P001-P008",
+  "newRecordsRange": "P009-P051",
+  "oldRecordsPreserved": true,
+  "newRecordsPendingEnrich": true,
+  "duplicateIds": [],
+  "duplicateFiles": [],
+  "missingPdfFiles": [],
+  "warnings": [
+    "该报告为 Step 3 完成后的补生成报告，非导入当时自动生成。"
+  ],
+  "nextStepSuggestion": "可以进入 Step 4：仅对 P009-P051 运行 enrich。"
+}

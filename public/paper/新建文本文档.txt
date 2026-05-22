@@ -1,1 +1,0 @@
-_GeneralizingWith_High-Frequency_Features_CVPR_2021_paper     https://github.com/M-SunRise/face-forgery-detection-1

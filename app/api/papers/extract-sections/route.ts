@@ -17,7 +17,10 @@ const PAPERS_JSON_PATH = path.join(
 
 export interface ExtractSectionsRequest {
   ids?: string[];
+  statusFilter?: string;
+  excludeIds?: string[];
   maxPages?: number;
+  force?: boolean;
 }
 
 export interface ExtractSectionsResult {
@@ -60,11 +63,11 @@ export async function POST(request: NextRequest) {
     body = {};
   }
 
-  const { ids, maxPages = 20 }: ExtractSectionsRequest = body;
+  const { ids, statusFilter, excludeIds, maxPages = 20, force = false }: ExtractSectionsRequest = body;
 
   try {
     // 读取 papers.json
-    let papers: Array<{ id: string; file: string; title: string }> = [];
+    let papers: Array<{ id: string; file: string; title: string; metadataStatus?: string; abstractSnippet?: string; introSnippet?: string }> = [];
     try {
       const content = fs.readFileSync(PAPERS_JSON_PATH, "utf-8");
       papers = JSON.parse(content);
@@ -82,9 +85,23 @@ export async function POST(request: NextRequest) {
 
     // 确定要处理的论文列表
     let papersToProcess = papers;
+
+    // 如果指定了 ids，只处理这些
     if (ids && ids.length > 0) {
       papersToProcess = papers.filter((p) => ids.includes(p.id));
-      console.log("[sections] 指定处理", papersToProcess.length, "篇论文");
+      console.log("[sections] 指定 ID 范围，过滤后", papersToProcess.length, "篇论文");
+    }
+
+    // 如果指定了 statusFilter，只处理对应状态的论文
+    if (statusFilter) {
+      papersToProcess = papersToProcess.filter((p) => p.metadataStatus === statusFilter);
+      console.log("[sections] statusFilter =", statusFilter, ", 过滤后", papersToProcess.length, "篇论文");
+    }
+
+    // 如果指定了 excludeIds，排除这些论文
+    if (excludeIds && excludeIds.length > 0) {
+      papersToProcess = papersToProcess.filter((p) => !excludeIds.includes(p.id));
+      console.log("[sections] excludeIds =", excludeIds.join(", "), ", 过滤后", papersToProcess.length, "篇论文");
     }
 
     if (papersToProcess.length === 0) {
@@ -99,10 +116,30 @@ export async function POST(request: NextRequest) {
     const results: ExtractSectionsResult[] = [];
     let successCount = 0;
     let issueCount = 0;
+    let skippedExistingCount = 0;
 
     // 逐篇处理
     for (const paper of papersToProcess) {
       console.log(`[sections] 处理论文 ${paper.id}: ${paper.title}`);
+
+      // 检查 section 文件是否已存在
+      const sectionsDir = path.join(process.cwd(), "data", "paper-sections");
+      const sectionFile = path.join(sectionsDir, `${paper.id}.sections.json`);
+      const sectionExists = fs.existsSync(sectionFile);
+
+      // 如果 force=false 且文件已存在，跳过
+      if (!force && sectionExists) {
+        console.log(`[sections] ${paper.id} section 文件已存在，跳过 (force=false)`);
+        results.push({
+          id: paper.id,
+          status: "extracted",
+          matchedKeywords: [],
+          sectionFile: sectionFile,
+          reason: "已存在，跳过",
+        });
+        skippedExistingCount++;
+        continue;
+      }
 
       try {
         // 1. 提取 PDF 文本
@@ -176,7 +213,7 @@ export async function POST(request: NextRequest) {
     }
 
     console.log(
-      `[sections] 完成：处理 ${papersToProcess.length} 篇，成功 ${successCount} 篇，问题 ${issueCount} 篇`
+      `[sections] 完成：处理 ${papersToProcess.length} 篇，成功 ${successCount} 篇，跳过 ${skippedExistingCount} 篇，问题 ${issueCount} 篇`
     );
 
     return NextResponse.json<ExtractSectionsResponse>({
@@ -218,7 +255,10 @@ export async function GET() {
     ],
     requestFormat: {
       ids: "可选，指定要处理的论文 ID 列表，不传则处理全部",
+      statusFilter: "可选，过滤 metadataStatus，如 'enriched'",
+      excludeIds: "可选，排除的论文 ID 列表",
       maxPages: "可选，最大提取页数，默认 20",
+      force: "可选，是否覆盖已存在的 section 文件，默认 false",
     },
     responseFormat: {
       processedCount: "处理的论文总数",

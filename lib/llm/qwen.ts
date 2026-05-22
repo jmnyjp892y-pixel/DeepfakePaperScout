@@ -12,16 +12,17 @@ const QWEN_MODEL = process.env.QWEN_MODEL ?? "qwen-plus";
 const API_KEY = process.env.DASHSCOPE_API_KEY;
 
 // AI 单次分析论文数量上限
-export const AI_ANALYSIS_LIMIT = 10;
+const AI_ANALYSIS_LIMIT = 10;
 
 // 超时控制（毫秒），默认 120 秒，可通过环境变量覆盖
 const QWEN_TIMEOUT_MS = parseInt(
-  process.env.QWEN_TIMEOUT_MS ?? "120000",
+  process.env.QWEN_TIMEOUT_MS ?? process.env.QWEN_TIMEOUT_MS ?? "120000",
   10
 ) || 120000;
 
-// 局部片段截断长度（字符）
-const SNIPPET_MAX_LENGTH = 1200;
+const ABSTRACT_MAX_LENGTH = 1000;
+const INTRO_MAX_LENGTH = 600;
+const SECTION_MAX_LENGTH = 500;
 
 export interface PaperRelevanceInput {
   id: string;
@@ -53,531 +54,21 @@ export interface AbstractRelevanceAnalysis {
 
 export interface SectionRelevanceAnalysis {
   userNeed: string;
-  evidenceLevel: "method" | "experiment" | "dataset" | "ablation" | "generalization" | "spatialFrequency" | "mixed" | "not_found";
+  evidenceLevel:
+    | "method"
+    | "experiment"
+    | "dataset"
+    | "ablation"
+    | "generalization"
+    | "spatialFrequency"
+    | "mixed"
+    | "not_found"
+    | "fallback";
   matchedSections: string[];
   evidenceSummary: string;
   matchPoints: string;
   limitations: string;
   finalDecision: string;
-}
-
-export interface PaperRelevanceResult {
-  id: string;
-  label: "strong" | "extended" | "not_recommended";
-  relevanceScore: number;
-  relevanceReason: string;
-  reviewCategory: string;
-  supportedClaim: string;
-  abstractRelevanceAnalysis: AbstractRelevanceAnalysis;
-  sectionRelevanceAnalysis: SectionRelevanceAnalysis;
-}
-
-export interface QwenRelevanceResponse {
-  results: PaperRelevanceResult[];
-  source: "qwen" | "local-title-fallback";
-  shouldFallbackToLocal?: boolean;
-  message?: string;
-}
-
-export interface PaperMetadataExtractionResult {
-  correctedTitle: string;
-  abstractSnippet: string;
-  introSnippet: string;
-  confidence: number;
-  notes: string;
-}
-
-function hasText(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0;
-}
-
-function buildPrompt(
-  keywords: string,
-  detailDescription: string | undefined,
-  abstractText: string | undefined,
-  papers: PaperWithSnippets[]
-): string {
-  const userInputParts: string[] = [];
-
-  if (keywords.trim()) {
-    userInputParts.push(`关键词：${keywords.trim()}`);
-  }
-
-  if (detailDescription && detailDescription.trim()) {
-    userInputParts.push(`细节描述：${detailDescription.trim()}`);
-  }
-
-  if (abstractText && abstractText.trim()) {
-    userInputParts.push(`用户研究摘要/问题：${abstractText.trim()}`);
-  }
-
-  const userInput =
-    userInputParts.join("\n") || "用户未提供具体关键词和描述";
-
-  const paperList = papers
-    .map((p, index) => {
-      const parts: string[] = [`${index + 1}. [${p.id}] ${p.title}`];
-
-      if (p.abstractSnippet && p.abstractSnippet.trim()) {
-        parts.push(`摘要片段：${p.abstractSnippet.trim()}`);
-      } else {
-        parts.push("摘要片段：（未提供）");
-      }
-
-      if (p.introSnippet && p.introSnippet.trim()) {
-        parts.push(`引言片段：${p.introSnippet.trim()}`);
-      }
-
-      // 添加局部章节片段（截断到最大长度）
-      if (p.sectionSnippets) {
-        const sectionParts: string[] = [];
-        if (p.sectionSnippets.methodSnippet) {
-          const snippet = p.sectionSnippets.methodSnippet.slice(0, SNIPPET_MAX_LENGTH);
-          sectionParts.push(`方法：${snippet}${p.sectionSnippets.methodSnippet.length > SNIPPET_MAX_LENGTH ? "..." : ""}`);
-        }
-        if (p.sectionSnippets.experimentSnippet) {
-          const snippet = p.sectionSnippets.experimentSnippet.slice(0, SNIPPET_MAX_LENGTH);
-          sectionParts.push(`实验：${snippet}${p.sectionSnippets.experimentSnippet.length > SNIPPET_MAX_LENGTH ? "..." : ""}`);
-        }
-        if (p.sectionSnippets.datasetSnippet) {
-          const snippet = p.sectionSnippets.datasetSnippet.slice(0, SNIPPET_MAX_LENGTH);
-          sectionParts.push(`数据集：${snippet}${p.sectionSnippets.datasetSnippet.length > SNIPPET_MAX_LENGTH ? "..." : ""}`);
-        }
-        if (p.sectionSnippets.ablationSnippet) {
-          const snippet = p.sectionSnippets.ablationSnippet.slice(0, SNIPPET_MAX_LENGTH);
-          sectionParts.push(`消融：${snippet}${p.sectionSnippets.ablationSnippet.length > SNIPPET_MAX_LENGTH ? "..." : ""}`);
-        }
-        if (p.sectionSnippets.generalizationSnippet) {
-          const snippet = p.sectionSnippets.generalizationSnippet.slice(0, SNIPPET_MAX_LENGTH);
-          sectionParts.push(`泛化：${snippet}${p.sectionSnippets.generalizationSnippet.length > SNIPPET_MAX_LENGTH ? "..." : ""}`);
-        }
-        if (p.sectionSnippets.spatialFrequencySnippet) {
-          const snippet = p.sectionSnippets.spatialFrequencySnippet.slice(0, SNIPPET_MAX_LENGTH);
-          sectionParts.push(`空间/频域：${snippet}${p.sectionSnippets.spatialFrequencySnippet.length > SNIPPET_MAX_LENGTH ? "..." : ""}`);
-        }
-        if (sectionParts.length > 0) {
-          parts.push(`局部章节片段:\n${sectionParts.join("\n")}`);
-        }
-      }
-
-      return parts.join("\n");
-    })
-    .join("\n\n");
-
-  return `你是一位论文相关性判断助手。请根据用户诉求、论文标题、摘要片段、引言片段和局部章节片段，判断每篇论文与用户需求的相关性，并生成中文"摘要级相关性分析"和"局部章节证据分析"。
-
-【用户输入】
-${userInput}
-
-【候选论文】
-${paperList}
-
-【重要边界】
-1. 只能基于标题、摘要片段、引言片段、局部章节片段和用户输入判断。
-2. 不要假装阅读全文。
-3. 不要编造论文实验内容、数据集、结果或方法细节。
-4. 如果没有摘要片段，必须明确说明"当前未获得摘要片段，仅能基于标题判断"。
-5. 如果有局部章节片段，必须优先基于对应片段说明匹配点和不足点。
-6. 输出必须是纯 JSON 数组，不要 markdown，不要解释性前后文。
-
-【label 规则】
-- strong：高度符合用户具体要求，局部片段中有明确证据支持。
-- extended：主题相关，但局部片段不足以证明完全满足具体要求。
-- not_recommended：明显偏离用户研究方向。
-
-【每个数组元素必须包含以下字段】
-{
-  "id": "论文 id，必须与输入一致",
-  "label": "strong | extended | not_recommended",
-  "relevanceScore": 0-100,
-  "relevanceReason": "中文，不超过 80 字",
-  "reviewCategory": "中文，不超过 20 字",
-  "supportedClaim": "中文，不超过 80 字",
-  "abstractRelevanceAnalysis": {
-    "userNeed": "用一句话总结用户诉求",
-    "abstractSummary": "总结摘要/引言中与用户诉求有关的内容；不是翻译全文",
-    "matchPoints": "说明摘要/标题中哪些内容匹配用户要求",
-    "limitations": "说明摘要中没有体现或无法确认的部分",
-    "finalLabelReason": "解释为什么给出该 label"
-  },
-  "sectionRelevanceAnalysis": {
-    "userNeed": "用一句话总结用户诉求",
-    "evidenceLevel": "method | experiment | dataset | ablation | generalization | spatialFrequency | mixed | not_found",
-    "matchedSections": ["命中的章节类型数组，如 experiment, dataset 等"],
-    "evidenceSummary": "中文总结局部章节中与用户诉求相关的证据",
-    "matchPoints": "说明哪些局部片段支持用户需求",
-    "limitations": "说明局部片段中没有证明或仍不确定的部分",
-    "finalDecision": "解释为什么最终是 strong / extended / not_recommended"
-  }
-}
-
-【摘要级相关性分析要求】
-- userNeed：必须结合关键词、细节描述、用户摘要。
-- abstractSummary：如果有摘要片段，必须用中文概括摘要中相关内容；如果无摘要，写"当前未获得摘要片段，仅能基于标题判断"。
-- matchPoints：必须具体。
-- limitations：必须诚实说明缺失信息。
-- finalLabelReason：必须解释 strong / extended / not_recommended 的原因。
-
-【局部章节证据分析要求】
-- userNeed：用一句话总结用户的研究需求。
-- evidenceLevel：根据用户需求匹配的章节类型：
-  - 用户需求涉及实验/评估/结果 → "experiment"
-  - 用户需求涉及数据集 → "dataset"
-  - 用户需求涉及消融实验 → "ablation"
-  - 用户需求涉及泛化/跨数据集/跨域 → "generalization"
-  - 用户需求涉及空间域/频域/融合 → "spatialFrequency"
-  - 用户需求涉及方法架构 → "method"
-  - 涉及多个类型 → "mixed"
-  - 局部片段中无相关证据 → "not_found"
-- matchedSections：列出所有命中的章节类型，如 ["experiment", "dataset"]。
-- evidenceSummary：用中文总结局部片段中与用户需求相关的证据内容。
-- matchPoints：具体说明哪些片段内容支持用户需求，例如"实验片段提到在 FaceForensics++ 和 Celeb-DF 上的对比实验，匹配用户对数据集的要求"。
-- limitations：诚实说明局部片段中没有体现或无法确认的部分，例如"局部片段中未找到消融实验相关证据"或"当前未获得局部章节片段，仅能基于标题和摘要判断"。
-- finalDecision：解释为什么给出该 label，必须与证据级别一致。
-
-【优先匹配规则】
-如果用户需求明确涉及以下方面，应重点查看对应片段：
-- 实验需求 → 优先查看 experimentSnippet
-- 数据集需求 → 优先查看 datasetSnippet
-- 消融实验 → 优先查看 ablationSnippet
-- 泛化/跨数据集 → 优先查看 generalizationSnippet / experimentSnippet
-- 空间域/频域/融合 → 优先查看 spatialFrequencySnippet
-- 方法结构 → 优先查看 methodSnippet
-
-如果局部片段中没有找到明确证据，必须在 limitations 中说明"局部片段中未找到明确证据"。
-
-请对上述 ${papers.length} 篇论文逐一判断，输出 JSON 数组：`;
-}
-
-async function callQwenWithTimeout(
-  messages: Array<{ role: string; content: string }>,
-  timeoutMs: number
-): Promise<string> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    if (!API_KEY) {
-      throw new Error("DASHSCOPE_API_KEY 未配置");
-    }
-
-    const response = await fetch(`${QWEN_BASE_URL}/chat/completions`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: QWEN_MODEL,
-        messages,
-        temperature: 0.1,
-        max_tokens: 5000,
-      }),
-      signal: controller.signal,
-    });
-
-    clearTimeout(timeoutId);
-
-    if (!response.ok) {
-      const errorText = await response.text().catch(() => "未知错误");
-      throw new Error(
-        `Qwen API 调用失败：${response.status} ${response.statusText} - ${errorText}`
-      );
-    }
-
-    const data = await response.json();
-
-    if (
-      !data.choices ||
-      !Array.isArray(data.choices) ||
-      data.choices.length === 0
-    ) {
-      throw new Error("Qwen API 返回空响应");
-    }
-
-    const content = data.choices[0]?.message?.content;
-    if (!content || typeof content !== "string") {
-      throw new Error("Qwen API 返回格式异常");
-    }
-
-    return content;
-  } catch (error) {
-    clearTimeout(timeoutId);
-    if (error instanceof Error && error.name === "AbortError") {
-      throw new Error("QWEN_TIMEOUT");
-    }
-    throw error;
-  }
-}
-
-function extractJsonContent(content: string): string {
-  const cleanedContent = content.trim();
-
-  const jsonBlockMatch = cleanedContent.match(/```json\s*([\s\S]*?)\s*```/);
-  if (jsonBlockMatch) {
-    return jsonBlockMatch[1].trim();
-  }
-
-  const genericBlockMatch = cleanedContent.match(/```\s*([\s\S]*?)\s*```/);
-  if (genericBlockMatch) {
-    return genericBlockMatch[1].trim();
-  }
-
-  const arrayStart = cleanedContent.indexOf("[");
-  const arrayEnd = cleanedContent.lastIndexOf("]");
-  if (arrayStart >= 0 && arrayEnd > arrayStart) {
-    return cleanedContent.slice(arrayStart, arrayEnd + 1);
-  }
-
-  const objectStart = cleanedContent.indexOf("{");
-  const objectEnd = cleanedContent.lastIndexOf("}");
-  if (objectStart >= 0 && objectEnd > objectStart) {
-    return cleanedContent.slice(objectStart, objectEnd + 1);
-  }
-
-  return cleanedContent;
-}
-
-function normalizeAbstractRelevanceAnalysis(
-  value: unknown,
-  fallbackLabel: "strong" | "extended" | "not_recommended"
-): AbstractRelevanceAnalysis {
-  const source =
-    typeof value === "object" && value !== null
-      ? (value as Record<string, unknown>)
-      : {};
-
-  return {
-    userNeed: hasText(source.userNeed)
-      ? source.userNeed.trim()
-      : "用户诉求暂未生成",
-    abstractSummary: hasText(source.abstractSummary)
-      ? source.abstractSummary.trim()
-      : "摘要级分析暂未生成",
-    matchPoints: hasText(source.matchPoints)
-      ? source.matchPoints.trim()
-      : "匹配点暂未生成",
-    limitations: hasText(source.limitations)
-      ? source.limitations.trim()
-      : "不足点暂未生成",
-    finalLabelReason: hasText(source.finalLabelReason)
-      ? source.finalLabelReason.trim()
-      : `最终标签为 ${fallbackLabel}，但标签说明暂未生成`,
-  };
-}
-
-function normalizeSectionRelevanceAnalysis(
-  value: unknown,
-  fallbackLabel: "strong" | "extended" | "not_recommended"
-): SectionRelevanceAnalysis {
-  const source =
-    typeof value === "object" && value !== null
-      ? (value as Record<string, unknown>)
-      : {};
-
-  return {
-    userNeed: hasText(source.userNeed)
-      ? source.userNeed.trim()
-      : "用户诉求暂未生成",
-    evidenceLevel: (source.evidenceLevel as SectionRelevanceAnalysis["evidenceLevel"]) || "not_found",
-    matchedSections: Array.isArray(source.matchedSections)
-      ? source.matchedSections.filter((s) => typeof s === "string")
-      : [],
-    evidenceSummary: hasText(source.evidenceSummary)
-      ? source.evidenceSummary.trim()
-      : "局部章节证据分析暂未生成",
-    matchPoints: hasText(source.matchPoints)
-      ? source.matchPoints.trim()
-      : "匹配点暂未生成",
-    limitations: hasText(source.limitations)
-      ? source.limitations.trim()
-      : "不足点暂未生成",
-    finalDecision: hasText(source.finalDecision)
-      ? source.finalDecision.trim()
-      : `最终判断为 ${fallbackLabel}，但判断理由暂未生成`,
-  };
-}
-
-function parseQwenResponse(
-  content: string,
-  paperIds: Set<string>
-): PaperRelevanceResult[] {
-  const cleanedContent = extractJsonContent(content);
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(cleanedContent);
-  } catch (parseError) {
-    console.error("[qwen] JSON 解析失败:", parseError);
-    console.error("[qwen] 原始内容:", content);
-    console.error("[qwen] 清理后内容:", cleanedContent);
-    throw new Error("Qwen 返回内容无法解析为 JSON");
-  }
-
-  if (!Array.isArray(parsed)) {
-    console.error("[qwen] 返回内容不是数组:", parsed);
-    throw new Error("Qwen 返回内容格式异常：不是数组");
-  }
-
-  const results: PaperRelevanceResult[] = [];
-
-  for (const item of parsed) {
-    if (typeof item !== "object" || item === null) {
-      console.warn("[qwen] 跳过非对象元素:", item);
-      continue;
-    }
-
-    const raw = item as Record<string, unknown>;
-
-    const id = raw.id;
-    const label = raw.label;
-    const relevanceScore = raw.relevanceScore;
-    const relevanceReason = raw.relevanceReason;
-    const reviewCategory = raw.reviewCategory;
-    const supportedClaim = raw.supportedClaim;
-
-    if (typeof id !== "string" || !paperIds.has(id)) {
-      console.warn("[qwen] 跳过无效 id:", id);
-      continue;
-    }
-
-    if (
-      label !== "strong" &&
-      label !== "extended" &&
-      label !== "not_recommended"
-    ) {
-      console.warn("[qwen] 跳过无效 label:", label);
-      continue;
-    }
-
-    if (typeof relevanceScore !== "number" || relevanceScore < 0 || relevanceScore > 100) {
-      console.warn("[qwen] 跳过无效 relevanceScore:", relevanceScore);
-      continue;
-    }
-
-    if (typeof relevanceReason !== "string") {
-      console.warn("[qwen] 跳过无效 relevanceReason:", relevanceReason);
-      continue;
-    }
-
-    if (typeof reviewCategory !== "string") {
-      console.warn("[qwen] 跳过无效 reviewCategory:", reviewCategory);
-      continue;
-    }
-
-    if (typeof supportedClaim !== "string") {
-      console.warn("[qwen] 跳过无效 supportedClaim:", supportedClaim);
-      continue;
-    }
-
-    results.push({
-      id,
-      label,
-      relevanceScore,
-      relevanceReason,
-      reviewCategory,
-      supportedClaim,
-      abstractRelevanceAnalysis: normalizeAbstractRelevanceAnalysis(
-        raw.abstractRelevanceAnalysis,
-        label
-      ),
-      sectionRelevanceAnalysis: normalizeSectionRelevanceAnalysis(
-        raw.sectionRelevanceAnalysis,
-        label
-      ),
-    });
-  }
-
-  return results;
-}
-
-/**
- * 使用 Qwen 大模型分析论文相关性
- */
-export async function analyzePaperRelevanceWithQwen(params: {
-  keywords: string;
-  detailDescription?: string;
-  abstractText?: string;
-  papers: Array<{
-    id: string;
-    title: string;
-    abstractSnippet?: string;
-    introSnippet?: string;
-    sectionSnippets?: {
-      methodSnippet?: string;
-      experimentSnippet?: string;
-      datasetSnippet?: string;
-      ablationSnippet?: string;
-      generalizationSnippet?: string;
-      spatialFrequencySnippet?: string;
-    };
-  }>;
-}): Promise<PaperRelevanceResult[]> {
-  const { keywords, detailDescription, abstractText, papers } = params;
-
-  if (!API_KEY) {
-    throw new Error("DASHSCOPE_API_KEY 未配置");
-  }
-
-  // 限制分析论文数量
-  const limitedPapers = papers.slice(0, AI_ANALYSIS_LIMIT);
-
-  if (limitedPapers.length === 0) {
-    return [];
-  }
-
-  const paperIds = new Set(limitedPapers.map((p) => p.id));
-
-  const messages = [
-    {
-      role: "system",
-      content:
-        "你是一位专业的论文相关性判断助手。你需要优先理解用户具体诉求，并基于论文标题、摘要片段、引言片段和局部章节片段生成结构化中文相关性分析。不要假装阅读全文，不要编造实验细节。",
-    },
-    {
-      role: "user",
-      content: buildPrompt(
-        keywords,
-        detailDescription,
-        abstractText,
-        limitedPapers
-      ),
-    },
-  ];
-
-  console.log("[qwen] 开始调用 Qwen API...");
-  console.log("[qwen] 论文数量:", limitedPapers.length);
-  console.log("[qwen] 模型:", QWEN_MODEL);
-  console.log("[qwen] 关键词:", keywords);
-  console.log("[qwen] 超时设置:", QWEN_TIMEOUT_MS, "ms");
-
-  const content = await callQwenWithTimeout(messages, QWEN_TIMEOUT_MS);
-
-  console.log("[qwen] Qwen 返回内容长度:", content.length);
-
-  const results = parseQwenResponse(content, paperIds);
-
-  console.log("[qwen] 解析成功，结果数量:", results.length);
-  console.log("[qwen] 第一条摘要级分析:", results[0]?.abstractRelevanceAnalysis);
-  console.log("[qwen] 第一条局部章节证据分析:", results[0]?.sectionRelevanceAnalysis);
-
-  const resultIds = new Set(results.map((r) => r.id));
-  const missingIds = limitedPapers
-    .map((p) => p.id)
-    .filter((id) => !resultIds.has(id));
-
-  if (missingIds.length > 0) {
-    console.warn("[qwen] 以下论文未被覆盖:", missingIds);
-  }
-
-  return results;
-}
-
-/**
- * 检查 Qwen API 是否可用
- */
-export function isQwenAvailable(): boolean {
-  return !!API_KEY;
 }
 
 export interface PaperSynthesisInput {
@@ -646,6 +137,676 @@ export interface PaperSynthesis {
   comparisonMatrix?: PaperComparisonItem[];
   reviewOutline?: ReviewOutlineItem[];
 }
+
+export interface PaperRelevanceResult {
+  id: string;
+  label: "strong" | "extended" | "not_recommended";
+  relevanceScore: number;
+  relevanceReason: string;
+  reviewCategory: string;
+  supportedClaim: string;
+  abstractRelevanceAnalysis: AbstractRelevanceAnalysis;
+  sectionRelevanceAnalysis: SectionRelevanceAnalysis;
+}
+
+export interface QwenRelevanceResponse {
+  results: PaperRelevanceResult[];
+  source: "qwen" | "qwen_partial_fallback" | "local-title-fallback";
+  shouldFallbackToLocal?: boolean;
+  message?: string;
+}
+
+export interface PaperMetadataExtractionResult {
+  correctedTitle: string;
+  abstractSnippet: string;
+  introSnippet: string;
+  confidence: number;
+  notes: string;
+}
+
+function truncateText(value: string | undefined, maxLength: number): string {
+  if (!value) return "";
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  return cleaned.length > maxLength ? `${cleaned.slice(0, maxLength)}...` : cleaned;
+}
+
+function normalizeLabel(value: unknown): "strong" | "extended" | "not_recommended" {
+  return value === "strong" || value === "extended" || value === "not_recommended"
+    ? value
+    : "extended";
+}
+
+function normalizeNumber(value: unknown, fallback = 60): number {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return Math.max(0, Math.min(100, Math.round(value)));
+  }
+  if (typeof value === "string") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) {
+      return Math.max(0, Math.min(100, Math.round(parsed)));
+    }
+  }
+  return fallback;
+}
+
+function normalizeString(value: unknown, fallback = ""): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+function normalizeStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
+function defaultAbstractAnalysis(label: string, message = "AI 摘要级相关性分析暂不可用。"):
+  AbstractRelevanceAnalysis {
+  return {
+    userNeed: "",
+    abstractSummary: message,
+    matchPoints: "",
+    limitations: "",
+    finalLabelReason: label,
+  };
+}
+
+function defaultSectionAnalysis(message = "AI 局部章节证据分析暂不可用。"):
+  SectionRelevanceAnalysis {
+  return {
+    userNeed: "",
+    evidenceLevel: "fallback",
+    matchedSections: [],
+    evidenceSummary: message,
+    matchPoints: "",
+    limitations: "",
+    finalDecision: "fallback",
+  };
+}
+
+function normalizeAbstractAnalysis(value: unknown, label: string): AbstractRelevanceAnalysis {
+  if (typeof value !== "object" || value === null) {
+    return defaultAbstractAnalysis(label);
+  }
+  const item = value as Record<string, unknown>;
+  return {
+    userNeed: normalizeString(item.userNeed),
+    abstractSummary: normalizeString(item.abstractSummary),
+    matchPoints: normalizeString(item.matchPoints ?? item.matchedPoints),
+    limitations: normalizeString(item.limitations ?? item.missingPoints),
+    finalLabelReason: normalizeString(item.finalLabelReason ?? item.finalLabel, label),
+  };
+}
+
+function normalizeSectionAnalysis(value: unknown): SectionRelevanceAnalysis {
+  if (typeof value !== "object" || value === null) {
+    return defaultSectionAnalysis();
+  }
+  const item = value as Record<string, unknown>;
+  const evidenceLevel = normalizeString(item.evidenceLevel, "not_found") as SectionRelevanceAnalysis["evidenceLevel"];
+  return {
+    userNeed: normalizeString(item.userNeed),
+    evidenceLevel,
+    matchedSections: normalizeStringArray(item.matchedSections),
+    evidenceSummary: normalizeString(item.evidenceSummary),
+    matchPoints: normalizeString(item.matchPoints ?? item.matchedPoints),
+    limitations: normalizeString(item.limitations ?? item.missingPoints),
+    finalDecision: normalizeString(item.finalDecision),
+  };
+}
+
+function sanitizePaperForPrompt(paper: PaperWithSnippets): PaperWithSnippets {
+  return {
+    id: paper.id,
+    title: paper.title,
+    abstractSnippet: truncateText(paper.abstractSnippet, ABSTRACT_MAX_LENGTH),
+    introSnippet: truncateText(paper.introSnippet, INTRO_MAX_LENGTH),
+    sectionSnippets: paper.sectionSnippets
+      ? {
+          methodSnippet: truncateText(paper.sectionSnippets.methodSnippet, SECTION_MAX_LENGTH),
+          experimentSnippet: truncateText(paper.sectionSnippets.experimentSnippet, SECTION_MAX_LENGTH),
+          datasetSnippet: truncateText(paper.sectionSnippets.datasetSnippet, SECTION_MAX_LENGTH),
+          ablationSnippet: truncateText(paper.sectionSnippets.ablationSnippet, SECTION_MAX_LENGTH),
+          generalizationSnippet: truncateText(paper.sectionSnippets.generalizationSnippet, SECTION_MAX_LENGTH),
+          spatialFrequencySnippet: truncateText(paper.sectionSnippets.spatialFrequencySnippet, SECTION_MAX_LENGTH),
+        }
+      : undefined,
+  };
+}
+
+function buildPrompt(
+  keywords: string,
+  detailDescription: string | undefined,
+  abstractText: string | undefined,
+  papers: PaperWithSnippets[]
+): string {
+  const userInputParts: string[] = [];
+
+  if (keywords.trim()) {
+    userInputParts.push(`关键词：${keywords.trim()}`);
+  }
+
+  if (detailDescription && detailDescription.trim()) {
+    userInputParts.push(`细节描述：${detailDescription.trim()}`);
+  }
+
+  if (abstractText && abstractText.trim()) {
+    userInputParts.push(`研究摘要/问题：${abstractText.trim()}`);
+  }
+
+  const userInput = userInputParts.join("\n") || "用户未提供具体关键词和描述";
+
+  const paperList = papers
+    .map((p, index) => {
+      const sections = p.sectionSnippets;
+      const sectionText = sections
+        ? [
+            sections.methodSnippet ? `方法片段：${sections.methodSnippet}` : "",
+            sections.experimentSnippet ? `实验片段：${sections.experimentSnippet}` : "",
+            sections.datasetSnippet ? `数据集片段：${sections.datasetSnippet}` : "",
+            sections.ablationSnippet ? `消融片段：${sections.ablationSnippet}` : "",
+            sections.generalizationSnippet ? `泛化片段：${sections.generalizationSnippet}` : "",
+            sections.spatialFrequencySnippet ? `空间/频域片段：${sections.spatialFrequencySnippet}` : "",
+          ]
+            .filter(Boolean)
+            .join("\n   ")
+        : "";
+
+      return `${index + 1}. [${p.id}] ${p.title}\n   摘要：${p.abstractSnippet || ""}\n   引言：${p.introSnippet || ""}${sectionText ? `\n   ${sectionText}` : ""}`;
+    })
+    .join("\n\n");
+
+  return `你是一位论文相关性判断助手。请根据用户需求、论文标题、摘要/引言片段和局部章节片段判断相关性。
+
+重要规则：
+1. 只能根据提供的文本判断，不要编造。
+2. 必须逐篇返回结果，id 必须与输入一致。
+3. 只能返回一个 JSON 数组；不要 markdown；不要 \`\`\`json；不要解释文字；不要在 JSON 前后添加任何内容。
+4. 所有字段必须存在；找不到证据时使用空字符串或空数组。
+5. label 只能是 strong、extended、not_recommended。
+
+用户输入：
+${userInput}
+
+候选论文：
+${paperList}
+
+每个数组元素必须使用以下结构：
+{
+  "id": "P001",
+  "label": "strong",
+  "relevanceScore": 90,
+  "relevanceReason": "中文，80字以内",
+  "reviewCategory": "中文综述分类，20字以内",
+  "supportedClaim": "中文可支撑观点，80字以内",
+  "abstractRelevanceAnalysis": {
+    "userNeed": "中文概括用户诉求",
+    "abstractSummary": "中文概括摘要/引言中的相关内容",
+    "matchPoints": "中文说明匹配点",
+    "limitations": "中文说明不足点",
+    "finalLabelReason": "中文解释最终标签"
+  },
+  "sectionRelevanceAnalysis": {
+    "userNeed": "中文概括用户诉求",
+    "evidenceLevel": "method",
+    "matchedSections": ["method"],
+    "evidenceSummary": "中文总结局部章节证据",
+    "matchPoints": "中文说明章节证据匹配点",
+    "limitations": "中文说明章节证据不足点",
+    "finalDecision": "中文给出最终证据级判断"
+  }
+}
+
+请对上述 ${papers.length} 篇论文逐一判断，只输出 JSON 数组：`;
+}
+
+async function callQwenWithTimeout(
+  messages: Array<{ role: string; content: string }>,
+  timeoutMs: number
+): Promise<string> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    if (!API_KEY) {
+      throw new Error("DASHSCOPE_API_KEY 未配置");
+    }
+
+    const response = await fetch(`${QWEN_BASE_URL}/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: QWEN_MODEL,
+        messages,
+        temperature: 0.1,
+        max_tokens: 6000,
+      }),
+      signal: controller.signal,
+    });
+
+    clearTimeout(timeoutId);
+
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => "未知错误");
+      throw new Error(
+        `Qwen API 调用失败：${response.status} ${response.statusText} - ${errorText}`
+      );
+    }
+
+    const data = await response.json();
+
+    if (
+      !data.choices ||
+      !Array.isArray(data.choices) ||
+      data.choices.length === 0
+    ) {
+      throw new Error("Qwen API 返回空响应");
+    }
+
+    const content = data.choices[0]?.message?.content;
+    if (!content || typeof content !== "string") {
+      throw new Error("Qwen API 返回格式异常");
+    }
+
+    return content;
+  } catch (error) {
+    clearTimeout(timeoutId);
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error(`Qwen API 调用超时（${timeoutMs}ms）`);
+    }
+    throw error;
+  }
+}
+
+type RobustParseResult =
+  | { ok: true; data: unknown; repairMethod: string }
+  | { ok: false; data: null; errorMessage: string; rawPreview: string };
+
+function stripCodeFence(content: string): string {
+  let cleaned = content.trim();
+  const jsonBlockMatch = cleaned.match(/```(?:json|JSON)?\s*([\s\S]*?)\s*```/);
+  if (jsonBlockMatch) {
+    cleaned = jsonBlockMatch[1].trim();
+  }
+  return cleaned;
+}
+
+function removeTrailingCommas(content: string): string {
+  return content.replace(/,\s*([}\]])/g, "$1");
+}
+
+function robustParseJson(raw: string): RobustParseResult {
+  const variants: Array<{ method: string; value: string }> = [];
+  const cleaned = stripCodeFence(raw);
+  variants.push({ method: "direct", value: cleaned });
+
+  const objectStart = cleaned.indexOf("{");
+  const objectEnd = cleaned.lastIndexOf("}");
+  if (objectStart >= 0 && objectEnd > objectStart) {
+    variants.push({ method: "object_slice", value: cleaned.slice(objectStart, objectEnd + 1) });
+  }
+
+  const arrayStart = cleaned.indexOf("[");
+  const arrayEnd = cleaned.lastIndexOf("]");
+  if (arrayStart >= 0 && arrayEnd > arrayStart) {
+    variants.push({ method: "array_slice", value: cleaned.slice(arrayStart, arrayEnd + 1) });
+  }
+
+  for (const variant of variants) {
+    try {
+      return { ok: true, data: JSON.parse(variant.value), repairMethod: variant.method };
+    } catch {
+      try {
+        return {
+          ok: true,
+          data: JSON.parse(removeTrailingCommas(variant.value).replace(/[“”]/g, '"').replace(/[‘’]/g, "'")),
+          repairMethod: `${variant.method}_light_repair`,
+        };
+      } catch {
+        // continue
+      }
+    }
+  }
+
+  return {
+    ok: false,
+    data: null,
+    errorMessage: "Qwen 返回内容无法解析为 JSON",
+    rawPreview: raw.slice(0, 2000),
+  };
+}
+
+async function logQwenJsonParseFailure(params: {
+  api: string;
+  batchIds: string[];
+  raw: string;
+  errorMessage: string;
+}) {
+  try {
+    const fs = await import("fs/promises");
+    const path = await import("path");
+    const logDir = path.join(process.cwd(), "logs");
+    await fs.mkdir(logDir, { recursive: true });
+    await fs.appendFile(
+      path.join(logDir, "qwen-json-parse-failures.jsonl"),
+      `${JSON.stringify({
+        timestamp: new Date().toISOString(),
+        api: params.api,
+        batchIds: params.batchIds,
+        rawLength: params.raw.length,
+        rawPreview: params.raw.slice(0, 2000),
+        errorMessage: params.errorMessage,
+      })}\n`,
+      "utf8"
+    );
+  } catch (error) {
+    console.warn("[qwen] 写入 JSON 解析失败日志失败:", error);
+  }
+}
+
+function parseQwenResponse(
+  content: string,
+  paperIds: Set<string>
+): PaperRelevanceResult[] {
+  const parsed = robustParseJson(content);
+
+  if (!parsed.ok) {
+    void logQwenJsonParseFailure({
+      api: "relevance",
+      batchIds: Array.from(paperIds),
+      raw: content,
+      errorMessage: parsed.errorMessage,
+    });
+    throw new Error(parsed.errorMessage);
+  }
+
+  const rawData = Array.isArray(parsed.data)
+    ? parsed.data
+    : typeof parsed.data === "object" && parsed.data !== null && Array.isArray((parsed.data as Record<string, unknown>).results)
+      ? ((parsed.data as Record<string, unknown>).results as unknown[])
+      : null;
+
+  if (!rawData) {
+    void logQwenJsonParseFailure({
+      api: "relevance",
+      batchIds: Array.from(paperIds),
+      raw: content,
+      errorMessage: "Qwen 返回内容格式异常：不是数组，也不是 { results: [] }",
+    });
+    throw new Error("Qwen 返回内容格式异常：不是数组");
+  }
+
+  const results: PaperRelevanceResult[] = [];
+
+  for (const item of rawData) {
+    if (typeof item !== "object" || item === null) continue;
+    const record = item as Record<string, unknown>;
+    const id = record.id;
+
+    if (typeof id !== "string" || !paperIds.has(id)) continue;
+
+    const label = normalizeLabel(record.label);
+    const relevanceReason = normalizeString(record.relevanceReason, "AI 已完成相关性判断，但未返回详细推荐理由。");
+    const reviewCategory = normalizeString(record.reviewCategory, "深度伪造检测方法");
+    const supportedClaim = normalizeString(record.supportedClaim, "该论文可作为深度伪造检测方向的参考文献。");
+
+    results.push({
+      id,
+      label,
+      relevanceScore: normalizeNumber(record.relevanceScore, label === "strong" ? 85 : 60),
+      relevanceReason,
+      reviewCategory,
+      supportedClaim,
+      abstractRelevanceAnalysis: normalizeAbstractAnalysis(record.abstractRelevanceAnalysis, label),
+      sectionRelevanceAnalysis: normalizeSectionAnalysis(record.sectionRelevanceAnalysis),
+    });
+  }
+
+  return results;
+}
+
+/**
+ * 使用 Qwen 大模型分析论文相关性。调用方负责分批，这里只分析传入的当前批次。
+ */
+export async function analyzePaperRelevanceWithQwen(params: {
+  keywords: string;
+  detailDescription?: string;
+  abstractText?: string;
+  papers: PaperWithSnippets[];
+}): Promise<PaperRelevanceResult[]> {
+  const { keywords, detailDescription, abstractText, papers } = params;
+
+  if (!API_KEY) {
+    throw new Error("DASHSCOPE_API_KEY 未配置");
+  }
+
+  const limitedPapers = papers.map(sanitizePaperForPrompt);
+
+  if (limitedPapers.length === 0) {
+    return [];
+  }
+
+  const paperIds = new Set(limitedPapers.map((p) => p.id));
+
+  const messages = [
+    {
+      role: "system",
+      content:
+        "你是一位专业的论文相关性判断助手。你必须严格根据用户需求、标题、摘要/引言和局部章节片段判断相关性。你只能返回 JSON，不要输出 markdown 或解释文字。",
+    },
+    {
+      role: "user",
+      content: buildPrompt(
+        keywords,
+        detailDescription,
+        abstractText,
+        limitedPapers
+      ),
+    },
+  ];
+
+  console.log("[qwen] 开始调用 Qwen API...");
+  console.log("[qwen] 论文数量:", limitedPapers.length);
+  console.log("[qwen] 模型:", QWEN_MODEL);
+  console.log("[qwen] 超时时间(ms):", QWEN_TIMEOUT_MS);
+  console.log("[qwen] 关键词:", keywords);
+
+  const content = await callQwenWithTimeout(messages, QWEN_TIMEOUT_MS);
+
+  console.log("[qwen] Qwen 返回内容长度:", content.length);
+
+  const results = parseQwenResponse(content, paperIds);
+
+  console.log("[qwen] 解析成功，结果数量:", results.length);
+
+  const resultIds = new Set(results.map((r) => r.id));
+  const missingIds = limitedPapers
+    .map((p) => p.id)
+    .filter((id) => !resultIds.has(id));
+
+  if (missingIds.length > 0) {
+    console.warn("[qwen] 以下论文未被覆盖:", missingIds);
+  }
+
+  return results;
+}
+
+/**
+ * 检查 Qwen API 是否可用
+ */
+export function isQwenAvailable(): boolean {
+  return !!API_KEY;
+}
+
+function buildMetadataExtractionPrompt(
+  existingTitle: string,
+  firstPagesText: string
+): string {
+  return `你是论文元数据提取助手。你的任务是从 PDF 前几页文本中提取论文的元数据信息。
+
+## 现有信息
+
+论文现有标题（可能不完整或有误）：${existingTitle || "(未知)"}
+
+## PDF 前几页文本
+
+\`\`\`
+${firstPagesText}
+\`\`\`
+
+## 提取任务
+
+请从上述文本中提取以下信息：
+
+1. **correctedTitle**: 论文的真实标题
+   - 从文本中找到最可能的论文标题
+   - 通常出现在第一页顶部或摘要上方
+   - 如果不确定，保持原有标题
+   - 如果现有标题看起来完整正确，可以保持不变
+
+2. **abstractSnippet**: 摘要片段
+   - 提取摘要部分的核心内容（前 2-3 句）
+   - 如果找不到摘要，返回空字符串 ""
+   - 不要编造摘要内容
+
+3. **introSnippet**: 引言片段
+   - 提取 Introduction 或引言部分的开头一小段（1-2 句）
+   - 如果找不到引言，返回空字符串 ""
+
+4. **confidence**: 置信度（0-1）
+   - 1.0: 非常确定提取的标题正确
+   - 0.7-0.9: 较确定
+   - 0.5-0.6: 一般
+   - <0.5: 不确定，标题可能来自文本中的其他位置
+
+5. **notes**: 备注说明
+   - 说明提取过程中的任何特殊情况
+   - 例如："标题来自第一页顶部"、"未找到明确摘要"等
+
+## 输出要求
+
+1. **输出必须是纯 JSON 对象，不要输出 markdown**
+2. 所有字段必须存在
+3. correctedTitle 不能为空
+4. confidence 为 0-1 之间的数字
+5. 所有文字字段使用中文（标题本身可能是英文）
+
+## 输出示例
+
+{
+  "correctedTitle": "Spatial-Frequency Collaborative Learning for Deepfake Detection",
+  "abstractSnippet": "我们提出了一种空间 - 频域协同学习方法用于深度伪造检测。该方法通过融合空间域和频域特征，提升了检测的泛化能力。",
+  "introSnippet": "深度伪造技术的快速发展对内容真实性检测提出了严峻挑战。现有方法主要集中在空间域特征分析...",
+  "confidence": 0.95,
+  "notes": "标题来自第一页顶部，摘要和引言提取自对应章节"
+}
+
+请根据提供的文本提取元数据，输出 JSON 对象（不要输出任何其他内容）：`;
+}
+
+function parseMetadataExtractionResponse(
+  content: string,
+  existingTitle: string
+): PaperMetadataExtractionResult {
+  let cleanedContent = content.trim();
+
+  const jsonBlockMatch = cleanedContent.match(/```json\s*([\s\S]*?)\s*```/);
+  if (jsonBlockMatch) {
+    cleanedContent = jsonBlockMatch[1];
+  } else {
+    const genericBlockMatch = cleanedContent.match(/```\s*([\s\S]*?)\s*```/);
+    if (genericBlockMatch) {
+      cleanedContent = genericBlockMatch[1];
+    }
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleanedContent);
+  } catch (parseError) {
+    console.error("[qwen/metadata] JSON 解析失败:", parseError);
+    console.error("[qwen/metadata] 原始内容:", content);
+    throw new Error("Qwen 返回内容无法解析为 JSON");
+  }
+
+  if (typeof parsed !== "object" || parsed === null) {
+    throw new Error("Qwen 返回内容格式异常：不是对象");
+  }
+
+  const result = parsed as Record<string, unknown>;
+
+  let correctedTitle = result.correctedTitle as string | undefined;
+  if (!correctedTitle || typeof correctedTitle !== "string") {
+    correctedTitle = existingTitle;
+  }
+
+  const abstractSnippet =
+    typeof result.abstractSnippet === "string" ? result.abstractSnippet : "";
+
+  const introSnippet =
+    typeof result.introSnippet === "string" ? result.introSnippet : "";
+
+  let confidence = result.confidence as number | undefined;
+  if (typeof confidence !== "number" || confidence < 0 || confidence > 1) {
+    confidence = 0.5;
+  }
+
+  const notes = typeof result.notes === "string" ? result.notes : "";
+
+  return {
+    correctedTitle,
+    abstractSnippet,
+    introSnippet,
+    confidence,
+    notes,
+  };
+}
+
+/**
+ * 使用 Qwen 从 PDF 前几页文本提取论文元数据
+ */
+export async function extractPaperMetadataWithQwen(params: {
+  id: string;
+  existingTitle: string;
+  firstPagesText: string;
+}): Promise<PaperMetadataExtractionResult> {
+  const { id, existingTitle, firstPagesText } = params;
+
+  if (!API_KEY) {
+    throw new Error("DASHSCOPE_API_KEY 未配置");
+  }
+
+  const limitedText = firstPagesText.slice(0, 8000);
+
+  const messages = [
+    {
+      role: "system",
+      content:
+        "你是一位论文元数据提取助手。你需要从 PDF 前几页文本中提取论文的标题、摘要和引言片段。只根据提供的文本提取信息，不要编造。输出必须是严格 JSON 格式。",
+    },
+    {
+      role: "user",
+      content: buildMetadataExtractionPrompt(existingTitle, limitedText),
+    },
+  ];
+
+  console.log("[qwen/metadata] 开始提取元数据，论文 ID:", id);
+
+  const content = await callQwenWithTimeout(messages, QWEN_TIMEOUT_MS);
+
+  console.log("[qwen/metadata] Qwen 返回内容长度:", content.length);
+
+  const result = parseMetadataExtractionResponse(content, existingTitle);
+
+  console.log("[qwen/metadata] 提取完成:", {
+    correctedTitle: result.correctedTitle,
+    confidence: result.confidence,
+  });
+
+  return result;
+}
+
+// ==================== Synthesis Analysis Functions ====================
 
 function buildSynthesisPrompt(
   keywords: string,
@@ -962,154 +1123,4 @@ export async function generatePaperSynthesisWithQwen(params: {
   console.log("[qwen/synthesis] 优先阅读数量:", synthesis.priorityReadingList.length);
 
   return synthesis;
-}
-
-function buildMetadataExtractionPrompt(
-  existingTitle: string,
-  firstPagesText: string
-): string {
-  return `你是论文元数据提取助手。你的任务是从 PDF 前几页文本中提取论文的元数据信息。
-
-## 现有信息
-
-论文现有标题（可能不完整或有误）：${existingTitle || "(未知)"}
-
-## PDF 前几页文本
-
-\`\`\`
-${firstPagesText}
-\`\`\`
-
-## 提取任务
-
-请从上述文本中提取以下信息：
-
-1. correctedTitle: 论文的真实标题
-   - 从文本中找到最可能的论文标题
-   - 通常出现在第一页顶部或摘要上方
-   - 如果不确定，保持原有标题
-   - 如果现有标题看起来完整正确，可以保持不变
-
-2. abstractSnippet: 摘要片段
-   - 优先提取明确的 Abstract 摘要部分核心内容
-   - 如果没有明确 Abstract，则从前几页中提取能概括论文研究目的、方法、贡献的段落作为 abstractSnippet
-   - 如果使用的不是正式 Abstract，需要在 notes 中说明
-   - 不要编造摘要内容，必须来自提供文本
-
-3. introSnippet: 引言片段
-   - 提取 Introduction 或引言部分的开头一小段
-   - 如果找不到引言，返回空字符串
-
-4. confidence: 置信度（0-1）
-
-5. notes: 备注说明
-   - 说明标题、摘要、引言的来源
-   - 如果未找到明确 Abstract 或 Introduction，必须说明原因
-
-## 输出要求
-
-1. 输出必须是纯 JSON 对象，不要 markdown。
-2. 所有字段必须存在。
-3. correctedTitle 不能为空。
-4. confidence 为 0-1 之间的数字。
-5. 标题保持原文；notes 使用中文。
-
-请输出 JSON 对象：`;
-}
-
-function parseMetadataExtractionResponse(
-  content: string,
-  existingTitle: string
-): PaperMetadataExtractionResult {
-  const cleanedContent = extractJsonContent(content);
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(cleanedContent);
-  } catch (parseError) {
-    console.error("[qwen/metadata] JSON 解析失败:", parseError);
-    console.error("[qwen/metadata] 原始内容:", content);
-    throw new Error("Qwen 返回内容无法解析为 JSON");
-  }
-
-  if (typeof parsed !== "object" || parsed === null) {
-    throw new Error("Qwen 返回内容格式异常：不是对象");
-  }
-
-  const result = parsed as Record<string, unknown>;
-
-  let correctedTitle = result.correctedTitle as string | undefined;
-  if (!correctedTitle || typeof correctedTitle !== "string") {
-    correctedTitle = existingTitle;
-  }
-
-  const abstractSnippet =
-    typeof result.abstractSnippet === "string" ? result.abstractSnippet : "";
-
-  const introSnippet =
-    typeof result.introSnippet === "string" ? result.introSnippet : "";
-
-  let confidence = result.confidence as number | undefined;
-  if (typeof confidence !== "number" || confidence < 0 || confidence > 1) {
-    confidence = 0.5;
-  }
-
-  const notes = typeof result.notes === "string" ? result.notes : "";
-
-  return {
-    correctedTitle,
-    abstractSnippet,
-    introSnippet,
-    confidence,
-    notes,
-  };
-}
-
-/**
- * 使用 Qwen 从 PDF 前几页文本提取论文元数据
- */
-export async function extractPaperMetadataWithQwen(params: {
-  id: string;
-  existingTitle: string;
-  firstPagesText: string;
-}): Promise<PaperMetadataExtractionResult> {
-  const { id, existingTitle, firstPagesText } = params;
-
-  if (!API_KEY) {
-    throw new Error("DASHSCOPE_API_KEY 未配置");
-  }
-
-  const limitedText = firstPagesText.slice(0, 8000);
-
-  const messages = [
-    {
-      role: "system",
-      content:
-        "你是一位论文元数据提取助手。你需要从 PDF 前几页文本中提取论文的标题、摘要和引言片段。只根据提供的文本提取信息，不要编造。输出必须是严格 JSON 格式。",
-    },
-    {
-      role: "user",
-      content: buildMetadataExtractionPrompt(existingTitle, limitedText),
-    },
-  ];
-
-  console.log("[qwen/metadata] 开始提取元数据，论文 ID:", id);
-  console.log("[qwen/metadata] firstPagesText length:", firstPagesText.length);
-  console.log("[qwen/metadata] limitedText length:", limitedText.length);
-
-  const content = await callQwenWithTimeout(messages, QWEN_TIMEOUT_MS);
-
-  console.log("[qwen/metadata] Qwen 返回内容长度:", content.length);
-
-  const result = parseMetadataExtractionResponse(content, existingTitle);
-
-  console.log("[qwen/metadata] 提取完成:", {
-    correctedTitle: result.correctedTitle,
-    confidence: result.confidence,
-    abstractSnippetLength: result.abstractSnippet.length,
-    introSnippetLength: result.introSnippet.length,
-    notes: result.notes,
-  });
-
-  return result;
 }

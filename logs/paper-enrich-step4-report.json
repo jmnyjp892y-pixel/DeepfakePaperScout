@@ -1,0 +1,35 @@
+{
+  "executedAt": "2026-05-22T08:22:43Z",
+  "range": "P009-P051",
+  "targetCount": 43,
+  "processedCount": 43,
+  "updatedCount": 4,
+  "skippedCount": 0,
+  "issueCount": 39,
+  "updatedIds": ["P021", "P044", "P049", "P050"],
+  "skippedIds": [],
+  "issueIds": [
+    "P009", "P011", "P012", "P013", "P015", "P016", "P017", "P020", "P022", "P023",
+    "P024", "P025", "P027", "P028", "P029", "P030", "P031", "P035", "P037", "P038",
+    "P039", "P040", "P041", "P043", "P046", "P047", "P048", "P051",
+    "P010", "P014", "P018", "P019", "P026", "P032", "P033", "P034", "P036", "P042", "P045"
+  ],
+  "backupFile": "public/paper/papers.before-enrich-51.20260522161220.json",
+  "metadataStatusSummary": {
+    "enriched": 23,
+    "pending_enrich": 28,
+    "failed": 0
+  },
+  "issueTypes": {
+    "qwen_extraction_failed": 28,
+    "abstract_not_found": 11,
+    "year_not_found": 11
+  },
+  "warnings": [
+    "API 实际处理了全部 51 篇论文，而非仅 P009-P051",
+    "Qwen 提取失败率较高，可能由于 PDF 格式问题或 prompt 解析问题",
+    "部分论文仅有临时文件名（如 arXiv 编号、中文描述），Qwen 无法识别有效元数据",
+    "年份查询成功率低，多数论文未能找到高置信度匹配"
+  ],
+  "nextStepSuggestion": "建议先修复 Qwen prompt 解析问题，再重新运行 enrich。或者手动录入关键论文元数据。Step 5 (extract-sections) 需等待 Qwen 稳定性提升后再执行。"
+}

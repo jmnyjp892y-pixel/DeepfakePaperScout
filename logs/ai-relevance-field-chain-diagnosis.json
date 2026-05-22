@@ -1,0 +1,53 @@
+{
+  "checkedAt": "2026-05-22T10:00:00.000Z",
+  "samplePaperId": "P011",
+  "synthesisWorks": true,
+  "relevanceApiCalled": true,
+  "relevanceApiSuccess": false,
+  "qwenRawReturned": true,
+  "qwenJsonParseSuccess": false,
+  "fallbackTriggered": true,
+  "fallbackType": "ai_to_local",
+  "sectionSnippetsInputExists": true,
+  "abstractAnalysisReturned": false,
+  "sectionAnalysisReturned": false,
+  "mergedIntoPaper": false,
+  "frontendReceivedFields": false,
+  "frontendDisplayFieldMatch": true,
+  "rootCauseType": "qwen_timeout_or_parse_failed",
+  "problemFiles": [
+    "lib/llm/qwen.ts",
+    "app/results/page.tsx"
+  ],
+  "evidence": {
+    "beforeAiKeys": [
+      "id",
+      "title",
+      "abstractSnippet",
+      "introSnippet",
+      "sectionSnippets"
+    ],
+    "apiResponseKeys": [
+      "results (empty array when failed)",
+      "source",
+      "message"
+    ],
+    "mergedPaperKeys": [
+      "id",
+      "title",
+      "label",
+      "relevanceReason",
+      "reviewCategory",
+      "supportedClaim",
+      "abstractRelevanceAnalysis (missing when fallback)",
+      "sectionRelevanceAnalysis (missing when fallback)"
+    ],
+    "modalPaperKeys": [
+      "abstractRelevanceAnalysis",
+      "sectionRelevanceAnalysis",
+      "sectionSnippets"
+    ]
+  },
+  "rootCause": "Qwen API 调用耗时约 110-112 秒，接近 120 秒超时阈值。当 Qwen 返回空 results 数组或 JSON 解析失败时，前端触发 fallbackType='ai_to_local'，使用本地论文数据但不包含 AI 分析字段。AI 综合分析 (/api/ai/synthesis) 成功是因为它在论文列表确定后独立调用，不依赖 relevance API。",
+  "recommendedFix": "1. 检查 Qwen API 是否真的返回有效 JSON（添加日志记录 raw 响应）；2. 在 parseQwenResponse 中添加更详细的错误日志，记录解析失败的具体原因；3. 考虑降低 AI_ANALYSIS_LIMIT 从 10 到 5，减少单次请求耗时；4. 在 logs/ 目录下创建 qwen-json-parse-failures.jsonl 记录原始响应以便调试；5. 前端在 fallback 时保留已生成的 AI 综合分析，不要完全清空 AI 字段。"
+}

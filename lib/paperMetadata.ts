@@ -32,6 +32,15 @@ export interface PaperEnrichResult {
   }>;
 }
 
+export interface EnrichPapersMetadataOptions {
+  /** 指定要处理的论文 ID 列表，不传则处理全部 */
+  ids?: string[];
+  /** 状态过滤，如 "pending_enrich"，不传则不过滤 */
+  statusFilter?: string;
+  /** 批次大小，默认 5 */
+  batchSize?: number;
+}
+
 export interface EnrichPapersMetadataResult {
   updatedCount: number;
   issueCount: number;
@@ -60,14 +69,21 @@ const METADATA_ISSUES_LOG_PATH = path.join(
 /**
  * 补全论文元数据
  *
+ * @param options 可选配置
  * @returns 补全结果
  */
-export async function enrichPapersMetadata(): Promise<EnrichPapersMetadataResult> {
+export async function enrichPapersMetadata(options?: EnrichPapersMetadataOptions): Promise<EnrichPapersMetadataResult> {
   const results: PaperEnrichResult[] = [];
   let updatedCount = 0;
   let issueCount = 0;
 
   console.log("[metadata] 开始元数据补全流程...");
+  if (options?.ids) {
+    console.log(`[metadata] 指定 ID 范围：${options.ids.length} 篇`);
+  }
+  if (options?.statusFilter) {
+    console.log(`[metadata] 状态过滤：${options.statusFilter}`);
+  }
 
   // 1. 读取 papers.json
   let papers: PapersJsonEntry[] = [];
@@ -85,14 +101,34 @@ export async function enrichPapersMetadata(): Promise<EnrichPapersMetadataResult
     return { updatedCount: 0, issueCount: 0, results: [] };
   }
 
-  // 2. 创建备份
+  // 2. 过滤论文
+  const papersToProcess = papers.filter((paper) => {
+    // 如果指定了 ID 列表，只处理在列表中的
+    if (options?.ids && !options.ids.includes(paper.id)) {
+      return false;
+    }
+    // 如果指定了状态过滤，只处理匹配的
+    if (options?.statusFilter && paper.metadataStatus !== options.statusFilter) {
+      return false;
+    }
+    return true;
+  });
+
+  console.log(`[metadata] 过滤后待处理：${papersToProcess.length} 篇`);
+
+  if (papersToProcess.length === 0) {
+    console.log("[metadata] 无待处理论文");
+    return { updatedCount: 0, issueCount: 0, results: [] };
+  }
+
+  // 3. 创建备份
   const backupPath = createBackup(papers);
   console.log("[metadata] 备份已创建:", backupPath);
 
   let hasChanges = false;
 
-  // 3. 逐篇处理
-  for (const paper of papers) {
+  // 4. 逐篇处理
+  for (const paper of papersToProcess) {
     console.log(`[metadata] 处理论文 ${paper.id}: ${paper.title}`);
 
     try {
@@ -137,7 +173,7 @@ export async function enrichPapersMetadata(): Promise<EnrichPapersMetadataResult
     }
   }
 
-  // 4. 如果有变更，写回 papers.json
+  // 5. 如果有变更，写回 papers.json
   if (hasChanges) {
     try {
       fs.writeFileSync(PAPERS_JSON_PATH, JSON.stringify(papers, null, 2), "utf-8");
@@ -237,6 +273,20 @@ async function processSinglePaper(
     return result;
   }
 
+  // 检查 Qwen 是否返回有效结果（置信度为 0 表示 JSON 解析失败）
+  if (metadata.confidence === 0 && metadata.notes === "Qwen 返回内容无法解析为 JSON") {
+    result.status = "issue";
+    result.reason = "Qwen 返回内容无法解析为 JSON";
+    result.issues?.push({
+      type: "qwen_extraction_failed",
+      reason: "Qwen 返回内容无法解析为 JSON",
+      details: {
+        rawResponse: metadata.notes,
+      },
+    });
+    return result;
+  }
+
   if (!metadata.abstractSnippet?.trim() && !metadata.introSnippet?.trim()) {
     result.issues?.push({
       type: "abstract_not_found",
@@ -327,14 +377,13 @@ async function processSinglePaper(
     }
   }
 
-  // 6. 判断是否有任何更新
-  const hasUpdates =
-    shouldUpdateTitle ||
-    shouldUpdateAbstract ||
-    shouldUpdateIntro ||
-    (newYear !== undefined && newYear > 0);
+  // 6. 判断是否有 enriched 所需的核心更新（标题 + 摘要/引言）
+  const hasCoreEnrichment =
+    shouldUpdateTitle || shouldUpdateAbstract || shouldUpdateIntro;
 
-  if (hasUpdates) {
+  // 只有核心内容更新才能标记为 enriched
+  // 仅年份更新不能标记为 enriched
+  if (hasCoreEnrichment) {
     result.status = "updated";
     result.newYear = newYear;
     result.updatedFields = updatedFields;
@@ -353,18 +402,24 @@ async function processSinglePaper(
     if (newYear !== undefined && newYear > 0) {
       paper.year = newYear;
     }
-    // 更新 metadata 状态
+    // 更新 metadata 状态为 enriched
     paper.metadataStatus = "enriched";
     paper.metadataSource = "pdf_first_pages_qwen";
     paper.metadataUpdatedAt = new Date().toISOString();
     updatedFields.push("metadataStatus", "metadataSource", "metadataUpdatedAt");
+  } else if (newYear !== undefined && newYear > 0) {
+    // 仅年份更新，保持 pending_enrich 状态
+    result.status = "updated";
+    result.newYear = newYear;
+    result.updatedFields = ["year"];
+    result.reason = "年份已更新（但摘要/引言缺失）";
+
+    paper.year = newYear;
+    // 不更新 metadataStatus，保持 pending_enrich
+    console.log(`[metadata] ${paper.id} 仅年份更新，保持 pending_enrich 状态`);
   } else {
     result.status = "skipped";
-    result.reason = "无需更新（摘要和引言已存在且相同）";
-    // 如果 Qwen 提取成功但没有更新，可能是已有数据
-    if (!shouldUpdateAbstract && !shouldUpdateIntro && !shouldUpdateTitle) {
-      result.reason = "元数据已存在，跳过更新";
-    }
+    result.reason = "无需更新（元数据已存在或 Qwen 未提取到有效内容）";
   }
 
   // 7. 如果有 issue（如年份未找到），标记为 issue 状态

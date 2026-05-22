@@ -1,0 +1,285 @@
+{
+  "createdAt": "2026-05-22T06:30:00.000Z",
+  "paperDir": "public/paper",
+  "startId": "P009",
+  "endId": "P050",
+  "totalPlanned": 42,
+  "willRename": [
+    {
+      "oldFile": "136730055.pdf",
+      "newId": "P009",
+      "newFile": "P009.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "18 年眼睛.pdf",
+      "newId": "P010",
+      "newFile": "P010.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "2022_26.pdf",
+      "newId": "P011",
+      "newFile": "P011.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "20 年眼睛.pdf",
+      "newId": "P012",
+      "newFile": "P012.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "2406.13495v2.pdf",
+      "newId": "P013",
+      "newFile": "P013.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "2409.08849v2.pdf",
+      "newId": "P014",
+      "newFile": "P014.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "2503.19683v2.pdf",
+      "newId": "P015",
+      "newFile": "P015.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "2509.22070v1-读.pdf",
+      "newId": "P016",
+      "newFile": "P016.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "2512.08042v3.pdf",
+      "newId": "P017",
+      "newFile": "P017.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "3D 面部以及 3D 检测.pdf",
+      "newId": "P018",
+      "newFile": "P018.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "_GeneralizingWith_High-Frequency_Features_CVPR_2021_paper.pdf",
+      "newId": "P019",
+      "newFile": "P019.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "Deepfake_Image_Detection_Using_Vision_Transformer_Models.pdf",
+      "newId": "P020",
+      "newFile": "P020.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "Exposing Lip‑syncing Deepfakes from Mouth Inconsistencies (LIPINC).pdf",
+      "newId": "P021",
+      "newFile": "P021.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "F3-NET.pdf",
+      "newId": "P022",
+      "newFile": "P022.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "F3-NET2.pdf",
+      "newId": "P023",
+      "newFile": "P023.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "ff++.pdf",
+      "newId": "P024",
+      "newFile": "P024.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "ff3a75a7c-读.pdf",
+      "newId": "P025",
+      "newFile": "P025.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "Lin_Preserving_Fairness_Generalization_in_Deepfake_Detection_CVPR_2024_paper.pdf",
+      "newId": "P026",
+      "newFile": "P026.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "Lip-sync.pdf",
+      "newId": "P027",
+      "newFile": "P027.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "Luo_Generalizing_Face_Forgery_Detection_With_High-Frequency_Features_CVPR_2021_paper.pdf",
+      "newId": "P028",
+      "newFile": "P028.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "MDCF-Net_Multi-Scale_Dual-Branch_Network_for_Compressed_Face_Forgery_Detection.pdf",
+      "newId": "P029",
+      "newFile": "P029.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "Masked_Relation_Learning_for_DeepFake_Detection.pdf",
+      "newId": "P030",
+      "newFile": "P030.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "Nguyen_LAA-Net_Localized_Artifact_Attention_Network_for_Quality-Agnostic_and_Generalizable_Deepfake_CVPR_2024_paper (1).pdf",
+      "newId": "P031",
+      "newFile": "P031.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "RepresentativeForgeryMiningforFakeFaceDetection.pdf",
+      "newId": "P032",
+      "newFile": "P032.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "region-awareness.pdf",
+      "newId": "P033",
+      "newFile": "P033.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "s10462-025-11225-7.pdf",
+      "newId": "P034",
+      "newFile": "P034.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "s13635-025-00189-4-读.pdf",
+      "newId": "P035",
+      "newFile": "P035.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "spatial-temporal.pdf",
+      "newId": "P036",
+      "newFile": "P036.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "spayiotemporal.pdf",
+      "newId": "P037",
+      "newFile": "P037.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "spsl 频率.pdf",
+      "newId": "P038",
+      "newFile": "P038.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "symmetry-17-01148.pdf",
+      "newId": "P039",
+      "newFile": "P039.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "Tan_Rethinking_the_Up-Sampling_Operations_in_CNN-based_Generative_Network_for_Generalizable_CVPR_2024_paper.pdf",
+      "newId": "P040",
+      "newFile": "P040.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "TextureShapeandANewTransformer.pdf",
+      "newId": "P041",
+      "newFile": "P041.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "TWO.pdf",
+      "newId": "P042",
+      "newFile": "P042.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "Wavelet-Based_Texture_Mining_and_Enhancement_for_F.pdf",
+      "newId": "P043",
+      "newFile": "P043.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "Yan_Generalizing_Deepfake_Video_Detection_with_Plug-and-Play_Video-Level_Blending_and_Spatiotemporal_CVPR_2025_paper.pdf",
+      "newId": "P044",
+      "newFile": "P044.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "唇部不协调.pdf",
+      "newId": "P045",
+      "newFile": "P045.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "嘴唇 2.pdf",
+      "newId": "P046",
+      "newFile": "P046.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "眨眼.pdf",
+      "newId": "P047",
+      "newFile": "P047.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "副网络结构.pdf",
+      "newId": "P048",
+      "newFile": "P048.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "双流提取和多尺度增强的融合网络.pdf",
+      "newId": "P049",
+      "newFile": "P049.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "面部区域.pdf",
+      "newId": "P050",
+      "newFile": "P050.pdf",
+      "status": "planned"
+    },
+    {
+      "oldFile": "面部微表情.pdf",
+      "newId": "P051",
+      "newFile": "P051.pdf",
+      "status": "planned"
+    }
+  ],
+  "keptFiles": [
+    "P001.pdf",
+    "P002.pdf",
+    "P003.pdf",
+    "P004.pdf",
+    "P005.pdf",
+    "P006.pdf",
+    "P007.pdf",
+    "P008.pdf"
+  ],
+  "warnings": [
+    "文件名含 '(1)' 的 PDF 可能是重复文件：Nguyen_LAA-Net_Localized_Artifact_Attention_Network_for_Quality-Agnostic_and_Generalizable_Deepfake_CVPR_2024_paper (1).pdf → P031.pdf",
+    "多个中文命名文件将被重命名为 Pxxx 格式，建议重命名后核对内容",
+    "F3-NET.pdf → P022.pdf 和 F3-NET2.pdf → P023.pdf 可能为相关论文，已分别编号"
+  ],
+  "targetFileConflicts": [],
+  "safeToExecute": true,
+  "nextStepSuggestion": "请用户确认计划无误后，再执行 Step 2：真正重命名 PDF。重命名后建议运行 /api/papers/enrich 自动提取元数据并更新 papers.json。"
+}

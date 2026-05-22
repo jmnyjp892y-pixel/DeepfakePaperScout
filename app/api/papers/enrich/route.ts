@@ -1,5 +1,9 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { enrichPapersMetadata } from "@/lib/paperMetadata";
+import * as fs from "fs";
+import * as path from "path";
+
+const PAPERS_JSON_PATH = path.join(process.cwd(), "public", "paper", "papers.json");
 
 /**
  * POST /api/papers/enrich
@@ -11,12 +15,75 @@ import { enrichPapersMetadata } from "@/lib/paperMetadata";
  * 2. 联网查询缺失的年份
  * 3. 写回 papers.json（带备份）
  * 4. 失败信息写入日志
+ *
+ * 请求体（可选）：
+ * {
+ *   "ids": ["P009", "P010"],
+ *   "statusFilter": "pending_enrich",
+ *   "batchSize": 5
+ * }
  */
-export async function POST() {
+export async function POST(request: NextRequest) {
   console.log("[enrich] 收到元数据补全请求");
 
+  let ids: string[] | undefined;
+  let statusFilter: string | undefined;
+  let batchSize: number | undefined;
+
   try {
-    const result = await enrichPapersMetadata();
+    const body = await request.json();
+    ids = body.ids;
+    statusFilter = body.statusFilter;
+    batchSize = body.batchSize;
+    if (ids) {
+      console.log(`[enrich] requestedIds 数量：${ids.length}`);
+      console.log(`[enrich] requestedIds: ${ids.join(", ")}`);
+    }
+    if (statusFilter) {
+      console.log(`[enrich] statusFilter: ${statusFilter}`);
+    }
+    if (batchSize) {
+      console.log(`[enrich] batchSize: ${batchSize}`);
+    }
+  } catch {
+    console.log("[enrich] 无请求体，使用默认逻辑");
+  }
+
+  try {
+    // 读取当前 papers.json 以计算过滤后的目标 ID
+    let papers: Array<{ id: string; metadataStatus?: string }> = [];
+    try {
+      const content = fs.readFileSync(PAPERS_JSON_PATH, "utf-8");
+      papers = JSON.parse(content);
+    } catch {
+      // 忽略
+    }
+
+    // 计算 finalTargetIds
+    const finalTargetIds = papers
+      .filter((paper) => {
+        if (ids && !ids.includes(paper.id)) {
+          return false;
+        }
+        if (statusFilter && paper.metadataStatus !== statusFilter) {
+          return false;
+        }
+        return true;
+      })
+      .map((p) => p.id);
+
+    console.log(`[enrich] finalTargetIds 数量：${finalTargetIds.length}`);
+    console.log(`[enrich] finalTargetIds: ${finalTargetIds.join(", ")}`);
+
+    // 计算 skippedIds
+    const allIds = papers.map((p) => p.id);
+    const skippedIds = allIds.filter((id) => !finalTargetIds.includes(id));
+    console.log(`[enrich] skippedIds 数量：${skippedIds.length}`);
+    if (skippedIds.length <= 20) {
+      console.log(`[enrich] skippedIds: ${skippedIds.join(", ")}`);
+    }
+
+    const result = await enrichPapersMetadata({ ids, statusFilter, batchSize });
 
     return NextResponse.json({
       success: true,

@@ -1,0 +1,21 @@
+{
+  "checkedAt": "2026-05-22T09:07:35.878Z",
+  "totalPapers": 49,
+  "targetCount": 45,
+  "excludedPartialIds": [
+    "P021",
+    "P044",
+    "P048",
+    "P049"
+  ],
+  "sectionFileExistsCount": 45,
+  "missingSectionFiles": [],
+  "idMismatch": [],
+  "fileMismatch": [],
+  "titleMismatch": [],
+  "missingSectionFields": [],
+  "staleOrSuspiciousCaches": [],
+  "validSectionCacheCount": 45,
+  "canEnterStep6": true,
+  "recommendation": "所有 45 篇 valid enriched 论文的 section 缓存文件一致，可以进入 Step 6。"
+}

@@ -11,7 +11,17 @@ const QWEN_MODEL = process.env.QWEN_MODEL ?? "qwen-plus";
 
 const API_KEY = process.env.DASHSCOPE_API_KEY;
 
-const REQUEST_TIMEOUT_MS = 60000; // 60 秒超时
+// AI 单次分析论文数量上限
+export const AI_ANALYSIS_LIMIT = 10;
+
+// 超时控制（毫秒），默认 120 秒，可通过环境变量覆盖
+const QWEN_TIMEOUT_MS = parseInt(
+  process.env.QWEN_TIMEOUT_MS ?? "120000",
+  10
+) || 120000;
+
+// 局部片段截断长度（字符）
+const SNIPPET_MAX_LENGTH = 1200;
 
 export interface PaperRelevanceInput {
   id: string;
@@ -23,6 +33,32 @@ export interface PaperWithSnippets {
   title: string;
   abstractSnippet?: string;
   introSnippet?: string;
+  sectionSnippets?: {
+    methodSnippet?: string;
+    experimentSnippet?: string;
+    datasetSnippet?: string;
+    ablationSnippet?: string;
+    generalizationSnippet?: string;
+    spatialFrequencySnippet?: string;
+  };
+}
+
+export interface AbstractRelevanceAnalysis {
+  userNeed: string;
+  abstractSummary: string;
+  matchPoints: string;
+  limitations: string;
+  finalLabelReason: string;
+}
+
+export interface SectionRelevanceAnalysis {
+  userNeed: string;
+  evidenceLevel: "method" | "experiment" | "dataset" | "ablation" | "generalization" | "spatialFrequency" | "mixed" | "not_found";
+  matchedSections: string[];
+  evidenceSummary: string;
+  matchPoints: string;
+  limitations: string;
+  finalDecision: string;
 }
 
 export interface PaperRelevanceResult {
@@ -32,13 +68,8 @@ export interface PaperRelevanceResult {
   relevanceReason: string;
   reviewCategory: string;
   supportedClaim: string;
-  abstractRelevanceAnalysis?: {
-    userNeed: string;
-    abstractSummary: string;
-    matchPoints: string;
-    limitations: string;
-    finalLabelReason: string;
-  };
+  abstractRelevanceAnalysis: AbstractRelevanceAnalysis;
+  sectionRelevanceAnalysis: SectionRelevanceAnalysis;
 }
 
 export interface QwenRelevanceResponse {
@@ -56,6 +87,10 @@ export interface PaperMetadataExtractionResult {
   notes: string;
 }
 
+function hasText(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
 function buildPrompt(
   keywords: string,
   detailDescription: string | undefined,
@@ -65,172 +100,153 @@ function buildPrompt(
   const userInputParts: string[] = [];
 
   if (keywords.trim()) {
-    userInputParts.push(`**关键词**: ${keywords.trim()}`);
+    userInputParts.push(`关键词：${keywords.trim()}`);
   }
 
   if (detailDescription && detailDescription.trim()) {
-    userInputParts.push(`**细节描述**: ${detailDescription.trim()}`);
+    userInputParts.push(`细节描述：${detailDescription.trim()}`);
   }
 
   if (abstractText && abstractText.trim()) {
-    userInputParts.push(`**研究摘要/问题**: ${abstractText.trim()}`);
+    userInputParts.push(`用户研究摘要/问题：${abstractText.trim()}`);
   }
 
   const userInput =
-    userInputParts.join("\n\n") || "用户未提供具体关键词和描述";
+    userInputParts.join("\n") || "用户未提供具体关键词和描述";
 
-  // 构建论文列表，包含摘要片段（如果有）
   const paperList = papers
     .map((p, index) => {
-      let entry = `${index + 1}. [${p.id}] ${p.title}`;
+      const parts: string[] = [`${index + 1}. [${p.id}] ${p.title}`];
+
       if (p.abstractSnippet && p.abstractSnippet.trim()) {
-        entry += `\n   摘要：${p.abstractSnippet}`;
+        parts.push(`摘要片段：${p.abstractSnippet.trim()}`);
+      } else {
+        parts.push("摘要片段：（未提供）");
       }
-      return entry;
+
+      if (p.introSnippet && p.introSnippet.trim()) {
+        parts.push(`引言片段：${p.introSnippet.trim()}`);
+      }
+
+      // 添加局部章节片段（截断到最大长度）
+      if (p.sectionSnippets) {
+        const sectionParts: string[] = [];
+        if (p.sectionSnippets.methodSnippet) {
+          const snippet = p.sectionSnippets.methodSnippet.slice(0, SNIPPET_MAX_LENGTH);
+          sectionParts.push(`方法：${snippet}${p.sectionSnippets.methodSnippet.length > SNIPPET_MAX_LENGTH ? "..." : ""}`);
+        }
+        if (p.sectionSnippets.experimentSnippet) {
+          const snippet = p.sectionSnippets.experimentSnippet.slice(0, SNIPPET_MAX_LENGTH);
+          sectionParts.push(`实验：${snippet}${p.sectionSnippets.experimentSnippet.length > SNIPPET_MAX_LENGTH ? "..." : ""}`);
+        }
+        if (p.sectionSnippets.datasetSnippet) {
+          const snippet = p.sectionSnippets.datasetSnippet.slice(0, SNIPPET_MAX_LENGTH);
+          sectionParts.push(`数据集：${snippet}${p.sectionSnippets.datasetSnippet.length > SNIPPET_MAX_LENGTH ? "..." : ""}`);
+        }
+        if (p.sectionSnippets.ablationSnippet) {
+          const snippet = p.sectionSnippets.ablationSnippet.slice(0, SNIPPET_MAX_LENGTH);
+          sectionParts.push(`消融：${snippet}${p.sectionSnippets.ablationSnippet.length > SNIPPET_MAX_LENGTH ? "..." : ""}`);
+        }
+        if (p.sectionSnippets.generalizationSnippet) {
+          const snippet = p.sectionSnippets.generalizationSnippet.slice(0, SNIPPET_MAX_LENGTH);
+          sectionParts.push(`泛化：${snippet}${p.sectionSnippets.generalizationSnippet.length > SNIPPET_MAX_LENGTH ? "..." : ""}`);
+        }
+        if (p.sectionSnippets.spatialFrequencySnippet) {
+          const snippet = p.sectionSnippets.spatialFrequencySnippet.slice(0, SNIPPET_MAX_LENGTH);
+          sectionParts.push(`空间/频域：${snippet}${p.sectionSnippets.spatialFrequencySnippet.length > SNIPPET_MAX_LENGTH ? "..." : ""}`);
+        }
+        if (sectionParts.length > 0) {
+          parts.push(`局部章节片段:\n${sectionParts.join("\n")}`);
+        }
+      }
+
+      return parts.join("\n");
     })
-    .join("\n");
+    .join("\n\n");
 
-  return `你是一位论文相关性判断助手。你的任务是根据用户输入的研究信息，判断每篇论文与用户研究需求的相关性，并生成摘要级相关性分析。
+  return `你是一位论文相关性判断助手。请根据用户诉求、论文标题、摘要片段、引言片段和局部章节片段，判断每篇论文与用户需求的相关性，并生成中文"摘要级相关性分析"和"局部章节证据分析"。
 
-## 用户输入
-
+【用户输入】
 ${userInput}
 
-## 候选论文列表
-
+【候选论文】
 ${paperList}
 
-## 信息来源说明
+【重要边界】
+1. 只能基于标题、摘要片段、引言片段、局部章节片段和用户输入判断。
+2. 不要假装阅读全文。
+3. 不要编造论文实验内容、数据集、结果或方法细节。
+4. 如果没有摘要片段，必须明确说明"当前未获得摘要片段，仅能基于标题判断"。
+5. 如果有局部章节片段，必须优先基于对应片段说明匹配点和不足点。
+6. 输出必须是纯 JSON 数组，不要 markdown，不要解释性前后文。
 
-- **不要假装阅读全文**，只能基于标题和摘要片段（如有）进行判断
-- 不要编造论文的实验内容、方法细节或结论
-- 如果论文提供了摘要片段，优先根据摘要内容判断相关性
+【label 规则】
+- strong：高度符合用户具体要求，局部片段中有明确证据支持。
+- extended：主题相关，但局部片段不足以证明完全满足具体要求。
+- not_recommended：明显偏离用户研究方向。
 
-## 判断规则（按优先级）
-
-### 1. 细节描述权重最高
-- 如果用户提供了细节描述，这是判断强相关性的核心依据
-- 例如用户说"找空间域和频域融合"，则标题或摘要应包含 spatial/frequency/fusion 等关键词才能判断为 strong
-
-### 2. 研究摘要/问题辅助判断
-- 如果用户提供了研究摘要或具体研究问题，用它来理解用户的研究目标
-- 例如用户提到"跨数据集泛化能力"，则优先关注标题或摘要涉及 generalization/cross-dataset 的论文
-
-### 3. 关键词是基础检索主题
-- 关键词定义了研究的大方向，但不足以保证 strong 相关性
-- 例如"deepfake detection"是主题，但无法区分具体技术路线
-
-### 4. 摘要片段优先参考
-- 如果论文提供了摘要片段，优先根据摘要内容判断相关性
-- 摘要能够提供更多关于方法、任务、贡献的信息
-
-### 5. 保守判断原则
-- 如果标题和摘要（如有）无法支持用户的具体要求，判断为 extended 或 not_recommended
-- 如果与用户关键词泛泛相关但无具体技术匹配，判断为 extended
-- 如果明显偏离用户研究方向，判断为 not_recommended
-
-### 6. 强相关性标准
-判断为 strong 需同时满足：
-- 标题或摘要包含用户关键词或同义表述
-- 与细节描述中的具体技术要求匹配
-- 或与研究摘要中的核心问题直接相关
-
-### 7. 扩展阅读标准
-判断为 extended 的情况：
-- 与用户关键词主题相关，但无细节描述的特定技术
-- 涉及用户研究方向的周边领域
-- 信息不足以确认是否满足具体要求，但主题相关
-
-### 8. 不推荐标准
-判断为 not_recommended 的情况：
-- 与用户关键词无明显关联
-- 涉及完全不同的研究领域
-- 明确显示论文不解决用户关心的问题
-
-## 输出要求
-
-1. **输出必须是纯 JSON 数组格式，不要输出 markdown**
-2. 数组中每个元素必须包含：
-   - id: 论文 id，必须与输入一致
-   - label: "strong" | "extended" | "not_recommended"
-   - relevanceScore: 0-100 的整数
-   - relevanceReason: 中文，说明为什么与用户需求相关（**不超过 80 字**）
-   - reviewCategory: 中文综述分类（**不超过 20 字**）
-   - supportedClaim: 中文可支撑观点（**不超过 80 字**）
-   - abstractRelevanceAnalysis: 摘要级相关性分析（必须包含，结构见下方）
-3. 所有文字字段使用中文
-4. **严格控制输出长度，避免冗长**
-
-## abstractRelevanceAnalysis 结构
-
-每个论文必须包含 abstractRelevanceAnalysis 对象，结构如下：
-
+【每个数组元素必须包含以下字段】
 {
-  "userNeed": "用户诉求，总结用户的研究需求和关注点",
-  "abstractSummary": "摘要内容，总结论文摘要中与用户诉求有关的内容（不是翻译全文）",
-  "matchPoints": "匹配点，说明摘要中哪些内容匹配用户要求",
-  "limitations": "不足点，说明摘要中没有体现或无法确认的部分",
-  "finalLabelReason": "最终标签说明，解释为什么给出 strong/extended/not_recommended"
+  "id": "论文 id，必须与输入一致",
+  "label": "strong | extended | not_recommended",
+  "relevanceScore": 0-100,
+  "relevanceReason": "中文，不超过 80 字",
+  "reviewCategory": "中文，不超过 20 字",
+  "supportedClaim": "中文，不超过 80 字",
+  "abstractRelevanceAnalysis": {
+    "userNeed": "用一句话总结用户诉求",
+    "abstractSummary": "总结摘要/引言中与用户诉求有关的内容；不是翻译全文",
+    "matchPoints": "说明摘要/标题中哪些内容匹配用户要求",
+    "limitations": "说明摘要中没有体现或无法确认的部分",
+    "finalLabelReason": "解释为什么给出该 label"
+  },
+  "sectionRelevanceAnalysis": {
+    "userNeed": "用一句话总结用户诉求",
+    "evidenceLevel": "method | experiment | dataset | ablation | generalization | spatialFrequency | mixed | not_found",
+    "matchedSections": ["命中的章节类型数组，如 experiment, dataset 等"],
+    "evidenceSummary": "中文总结局部章节中与用户诉求相关的证据",
+    "matchPoints": "说明哪些局部片段支持用户需求",
+    "limitations": "说明局部片段中没有证明或仍不确定的部分",
+    "finalDecision": "解释为什么最终是 strong / extended / not_recommended"
+  }
 }
 
-### 撰写要求
+【摘要级相关性分析要求】
+- userNeed：必须结合关键词、细节描述、用户摘要。
+- abstractSummary：如果有摘要片段，必须用中文概括摘要中相关内容；如果无摘要，写"当前未获得摘要片段，仅能基于标题判断"。
+- matchPoints：必须具体。
+- limitations：必须诚实说明缺失信息。
+- finalLabelReason：必须解释 strong / extended / not_recommended 的原因。
 
-1. **userNeed**: 基于用户关键词、细节描述、研究摘要，用 1 句话总结用户的核心诉求
+【局部章节证据分析要求】
+- userNeed：用一句话总结用户的研究需求。
+- evidenceLevel：根据用户需求匹配的章节类型：
+  - 用户需求涉及实验/评估/结果 → "experiment"
+  - 用户需求涉及数据集 → "dataset"
+  - 用户需求涉及消融实验 → "ablation"
+  - 用户需求涉及泛化/跨数据集/跨域 → "generalization"
+  - 用户需求涉及空间域/频域/融合 → "spatialFrequency"
+  - 用户需求涉及方法架构 → "method"
+  - 涉及多个类型 → "mixed"
+  - 局部片段中无相关证据 → "not_found"
+- matchedSections：列出所有命中的章节类型，如 ["experiment", "dataset"]。
+- evidenceSummary：用中文总结局部片段中与用户需求相关的证据内容。
+- matchPoints：具体说明哪些片段内容支持用户需求，例如"实验片段提到在 FaceForensics++ 和 Celeb-DF 上的对比实验，匹配用户对数据集的要求"。
+- limitations：诚实说明局部片段中没有体现或无法确认的部分，例如"局部片段中未找到消融实验相关证据"或"当前未获得局部章节片段，仅能基于标题和摘要判断"。
+- finalDecision：解释为什么给出该 label，必须与证据级别一致。
 
-2. **abstractSummary**:
-   - 如果有 abstractSnippet，基于摘要内容总结与用户诉求相关的部分
-   - 如果没有 abstractSnippet，写"当前未获得摘要片段，仅能基于标题判断"
+【优先匹配规则】
+如果用户需求明确涉及以下方面，应重点查看对应片段：
+- 实验需求 → 优先查看 experimentSnippet
+- 数据集需求 → 优先查看 datasetSnippet
+- 消融实验 → 优先查看 ablationSnippet
+- 泛化/跨数据集 → 优先查看 generalizationSnippet / experimentSnippet
+- 空间域/频域/融合 → 优先查看 spatialFrequencySnippet
+- 方法结构 → 优先查看 methodSnippet
 
-3. **matchPoints**:
-   - 必须具体说明摘要中哪些词、方法或结论匹配用户需求
-   - 例如："摘要明确提到 frequency features 和 three-branch network，与用户关注的频域方向高度相关"
+如果局部片段中没有找到明确证据，必须在 limitations 中说明"局部片段中未找到明确证据"。
 
-4. **limitations**:
-   - 说明摘要中没有体现或无法确认的部分
-   - 如果仅基于标题判断，必须写"当前未获得摘要片段，仅能基于标题判断，无法确认具体方法细节"
-   - 例如："摘要中未明确说明空间域与频域融合机制，空间域相关性仍需后续阅读全文确认"
-
-5. **finalLabelReason**:
-   - 必须解释为什么给出这个 label
-   - 例如："摘要明确提及频率感知方法，与用户关键词高度匹配，但缺乏空间域融合细节，故标记为强相关"
-   - 例如："当前仅基于标题判断，标题包含 Deepfake Detection，与用户主题相关但无法确认具体技术路线，故标记为扩展阅读"
-
-## 输出示例
-
-[
-  {
-    "id": "P001",
-    "label": "strong",
-    "relevanceScore": 92,
-    "relevanceReason": "根据摘要内容，该论文提出空间 - 频域协同学习方法，直接匹配用户关于多域融合的具体需求",
-    "reviewCategory": "深度伪造检测方法",
-    "supportedClaim": "空间域与频域协同学习可提升深度伪造检测的泛化能力和鲁棒性",
-    "abstractRelevanceAnalysis": {
-      "userNeed": "寻找与空间域、频域特征相关的深度伪造检测论文",
-      "abstractSummary": "该论文关注频率特征分析，并提出频率感知的三分支网络用于深度伪造检测",
-      "matchPoints": "摘要明确提到 frequency features，与用户关注的频域方向高度相关",
-      "limitations": "摘要中未明确说明空间域与频域融合机制，空间域相关性仍需后续阅读全文确认",
-      "finalLabelReason": "摘要明确提及频率感知方法，与用户关键词高度匹配，但缺乏空间域融合细节，故标记为强相关"
-    }
-  },
-  {
-    "id": "P002",
-    "label": "extended",
-    "relevanceScore": 65,
-    "relevanceReason": "当前仅基于标题判断，标题涉及 Deepfake Detection 但未明确提及频域方法，可作为扩展阅读对比",
-    "reviewCategory": "深度伪造检测方法",
-    "supportedClaim": "深度伪造检测任务的基础方法和 baseline",
-    "abstractRelevanceAnalysis": {
-      "userNeed": "寻找与空间域、频域特征相关的深度伪造检测论文",
-      "abstractSummary": "当前未获得摘要片段，仅能基于标题判断",
-      "matchPoints": "标题包含 DeepFake Detection，与用户研究主题相关",
-      "limitations": "当前未获得摘要片段，仅能基于标题判断，无法确认是否涉及频域方法",
-      "finalLabelReason": "仅基于标题判断，虽与主题相关但无法确认具体技术路线，故标记为扩展阅读"
-    }
-  }
-]
-
-请对上述 ${papers.length} 篇论文逐一判断，输出 JSON 数组（不要输出任何其他内容）：`;
+请对上述 ${papers.length} 篇论文逐一判断，输出 JSON 数组：`;
 }
 
 async function callQwenWithTimeout(
@@ -255,7 +271,7 @@ async function callQwenWithTimeout(
         model: QWEN_MODEL,
         messages,
         temperature: 0.1,
-        max_tokens: 2000,
+        max_tokens: 5000,
       }),
       signal: controller.signal,
     });
@@ -288,27 +304,142 @@ async function callQwenWithTimeout(
   } catch (error) {
     clearTimeout(timeoutId);
     if (error instanceof Error && error.name === "AbortError") {
-      throw new Error(`Qwen API 调用超时（${timeoutMs}ms）`);
+      throw new Error("QWEN_TIMEOUT");
     }
     throw error;
   }
+}
+
+/**
+ * 健壮的 JSON 解析函数
+ * 处理 Qwen 可能返回的各种格式：
+ * 1. ```json ... ```
+ * 2. 前后带解释文字
+ * 3. JSON 对象外有多余字符
+ * 4. 字段缺失
+ *
+ * @param content Qwen 返回的原始内容
+ * @param rawContentRef 可选引用，用于保存原始内容以便错误日志
+ * @returns 清理后的 JSON 字符串
+ */
+export function robustParseJson(content: string, rawContentRef?: { value: string }): string {
+  const cleanedContent = content.trim();
+
+  // 保存原始内容用于错误日志
+  if (rawContentRef) {
+    rawContentRef.value = content;
+  }
+
+  // 1. 去掉 markdown code fence
+  const jsonBlockMatch = cleanedContent.match(/```json\s*([\s\S]*?)\s*```/);
+  if (jsonBlockMatch) {
+    return jsonBlockMatch[1].trim();
+  }
+
+  const genericBlockMatch = cleanedContent.match(/```\s*([\s\S]*?)\s*```/);
+  if (genericBlockMatch) {
+    return genericBlockMatch[1].trim();
+  }
+
+  // 2. 尝试截取第一个 { 到最后一个 }，并验证是否可解析
+  const objectStart = cleanedContent.indexOf("{");
+  const objectEnd = cleanedContent.lastIndexOf("}");
+  if (objectStart >= 0 && objectEnd > objectStart) {
+    const extracted = cleanedContent.slice(objectStart, objectEnd + 1);
+    try {
+      JSON.parse(extracted); // 验证是否可解析
+      return extracted;
+    } catch {
+      // 继续尝试其他方式
+    }
+  }
+
+  // 3. 尝试截取第一个 [ 到最后一个 ]，并验证是否可解析
+  const arrayStart = cleanedContent.indexOf("[");
+  const arrayEnd = cleanedContent.lastIndexOf("]");
+  if (arrayStart >= 0 && arrayEnd > arrayStart) {
+    const extracted = cleanedContent.slice(arrayStart, arrayEnd + 1);
+    try {
+      JSON.parse(extracted); // 验证是否可解析
+      return extracted;
+    } catch {
+      // 继续尝试其他方式
+    }
+  }
+
+  // 4. 如果上面都失败，返回原始内容，让调用者处理错误
+  return cleanedContent;
+}
+
+function extractJsonContent(content: string): string {
+  return robustParseJson(content);
+}
+
+function normalizeAbstractRelevanceAnalysis(
+  value: unknown,
+  fallbackLabel: "strong" | "extended" | "not_recommended"
+): AbstractRelevanceAnalysis {
+  const source =
+    typeof value === "object" && value !== null
+      ? (value as Record<string, unknown>)
+      : {};
+
+  return {
+    userNeed: hasText(source.userNeed)
+      ? source.userNeed.trim()
+      : "用户诉求暂未生成",
+    abstractSummary: hasText(source.abstractSummary)
+      ? source.abstractSummary.trim()
+      : "摘要级分析暂未生成",
+    matchPoints: hasText(source.matchPoints)
+      ? source.matchPoints.trim()
+      : "匹配点暂未生成",
+    limitations: hasText(source.limitations)
+      ? source.limitations.trim()
+      : "不足点暂未生成",
+    finalLabelReason: hasText(source.finalLabelReason)
+      ? source.finalLabelReason.trim()
+      : `最终标签为 ${fallbackLabel}，但标签说明暂未生成`,
+  };
+}
+
+function normalizeSectionRelevanceAnalysis(
+  value: unknown,
+  fallbackLabel: "strong" | "extended" | "not_recommended"
+): SectionRelevanceAnalysis {
+  const source =
+    typeof value === "object" && value !== null
+      ? (value as Record<string, unknown>)
+      : {};
+
+  return {
+    userNeed: hasText(source.userNeed)
+      ? source.userNeed.trim()
+      : "用户诉求暂未生成",
+    evidenceLevel: (source.evidenceLevel as SectionRelevanceAnalysis["evidenceLevel"]) || "not_found",
+    matchedSections: Array.isArray(source.matchedSections)
+      ? source.matchedSections.filter((s) => typeof s === "string")
+      : [],
+    evidenceSummary: hasText(source.evidenceSummary)
+      ? source.evidenceSummary.trim()
+      : "局部章节证据分析暂未生成",
+    matchPoints: hasText(source.matchPoints)
+      ? source.matchPoints.trim()
+      : "匹配点暂未生成",
+    limitations: hasText(source.limitations)
+      ? source.limitations.trim()
+      : "不足点暂未生成",
+    finalDecision: hasText(source.finalDecision)
+      ? source.finalDecision.trim()
+      : `最终判断为 ${fallbackLabel}，但判断理由暂未生成`,
+  };
 }
 
 function parseQwenResponse(
   content: string,
   paperIds: Set<string>
 ): PaperRelevanceResult[] {
-  let cleanedContent = content.trim();
-
-  const jsonBlockMatch = cleanedContent.match(/```json\s*([\s\S]*?)\s*```/);
-  if (jsonBlockMatch) {
-    cleanedContent = jsonBlockMatch[1];
-  } else {
-    const genericBlockMatch = cleanedContent.match(/```\s*([\s\S]*?)\s*```/);
-    if (genericBlockMatch) {
-      cleanedContent = genericBlockMatch[1];
-    }
-  }
+  const cleanedContent = extractJsonContent(content);
 
   let parsed: unknown;
   try {
@@ -333,14 +464,14 @@ function parseQwenResponse(
       continue;
     }
 
-    const {
-      id,
-      label,
-      relevanceScore,
-      relevanceReason,
-      reviewCategory,
-      supportedClaim,
-    } = item as Record<string, unknown>;
+    const raw = item as Record<string, unknown>;
+
+    const id = raw.id;
+    const label = raw.label;
+    const relevanceScore = raw.relevanceScore;
+    const relevanceReason = raw.relevanceReason;
+    const reviewCategory = raw.reviewCategory;
+    const supportedClaim = raw.supportedClaim;
 
     if (typeof id !== "string" || !paperIds.has(id)) {
       console.warn("[qwen] 跳过无效 id:", id);
@@ -376,30 +507,21 @@ function parseQwenResponse(
       continue;
     }
 
-    // 解析 abstractRelevanceAnalysis 字段
-    let abstractRelevanceAnalysis: PaperRelevanceResult["abstractRelevanceAnalysis"] = undefined;
-    const analysisObj = (item as Record<string, unknown>).abstractRelevanceAnalysis;
-    if (typeof analysisObj === "object" && analysisObj !== null) {
-      const analysis = analysisObj as Record<string, unknown>;
-      const userNeed = typeof analysis.userNeed === "string" ? analysis.userNeed : "";
-      const abstractSummary = typeof analysis.abstractSummary === "string" ? analysis.abstractSummary : "";
-      const matchPoints = typeof analysis.matchPoints === "string" ? analysis.matchPoints : "";
-      const limitations = typeof analysis.limitations === "string" ? analysis.limitations : "";
-      const finalLabelReason = typeof analysis.finalLabelReason === "string" ? analysis.finalLabelReason : "";
-
-      if (userNeed || abstractSummary || matchPoints || limitations || finalLabelReason) {
-        abstractRelevanceAnalysis = { userNeed, abstractSummary, matchPoints, limitations, finalLabelReason };
-      }
-    }
-
     results.push({
       id,
-      label: label as "strong" | "extended" | "not_recommended",
+      label,
       relevanceScore,
       relevanceReason,
       reviewCategory,
       supportedClaim,
-      abstractRelevanceAnalysis,
+      abstractRelevanceAnalysis: normalizeAbstractRelevanceAnalysis(
+        raw.abstractRelevanceAnalysis,
+        label
+      ),
+      sectionRelevanceAnalysis: normalizeSectionRelevanceAnalysis(
+        raw.sectionRelevanceAnalysis,
+        label
+      ),
     });
   }
 
@@ -418,6 +540,14 @@ export async function analyzePaperRelevanceWithQwen(params: {
     title: string;
     abstractSnippet?: string;
     introSnippet?: string;
+    sectionSnippets?: {
+      methodSnippet?: string;
+      experimentSnippet?: string;
+      datasetSnippet?: string;
+      ablationSnippet?: string;
+      generalizationSnippet?: string;
+      spatialFrequencySnippet?: string;
+    };
   }>;
 }): Promise<PaperRelevanceResult[]> {
   const { keywords, detailDescription, abstractText, papers } = params;
@@ -426,7 +556,8 @@ export async function analyzePaperRelevanceWithQwen(params: {
     throw new Error("DASHSCOPE_API_KEY 未配置");
   }
 
-  const limitedPapers = papers.slice(0, 10);
+  // 限制分析论文数量
+  const limitedPapers = papers.slice(0, AI_ANALYSIS_LIMIT);
 
   if (limitedPapers.length === 0) {
     return [];
@@ -438,7 +569,7 @@ export async function analyzePaperRelevanceWithQwen(params: {
     {
       role: "system",
       content:
-        "你是一位专业的论文相关性判断助手。你需要优先理解用户的具体研究需求（细节描述和研究摘要），而不是简单匹配关键词。根据用户输入的完整信息，客观、准确地判断每篇论文的相关性。判断时要说明为什么与用户需求相关，不要编造论文内容。",
+        "你是一位专业的论文相关性判断助手。你需要优先理解用户具体诉求，并基于论文标题、摘要片段、引言片段和局部章节片段生成结构化中文相关性分析。不要假装阅读全文，不要编造实验细节。",
     },
     {
       role: "user",
@@ -455,14 +586,17 @@ export async function analyzePaperRelevanceWithQwen(params: {
   console.log("[qwen] 论文数量:", limitedPapers.length);
   console.log("[qwen] 模型:", QWEN_MODEL);
   console.log("[qwen] 关键词:", keywords);
+  console.log("[qwen] 超时设置:", QWEN_TIMEOUT_MS, "ms");
 
-  const content = await callQwenWithTimeout(messages, REQUEST_TIMEOUT_MS);
+  const content = await callQwenWithTimeout(messages, QWEN_TIMEOUT_MS);
 
   console.log("[qwen] Qwen 返回内容长度:", content.length);
 
   const results = parseQwenResponse(content, paperIds);
 
   console.log("[qwen] 解析成功，结果数量:", results.length);
+  console.log("[qwen] 第一条摘要级分析:", results[0]?.abstractRelevanceAnalysis);
+  console.log("[qwen] 第一条局部章节证据分析:", results[0]?.sectionRelevanceAnalysis);
 
   const resultIds = new Set(results.map((r) => r.id));
   const missingIds = limitedPapers
@@ -470,10 +604,7 @@ export async function analyzePaperRelevanceWithQwen(params: {
     .filter((id) => !resultIds.has(id));
 
   if (missingIds.length > 0) {
-    console.warn(
-      "[qwen] 以下论文未被覆盖:",
-      missingIds
-    );
+    console.warn("[qwen] 以下论文未被覆盖:", missingIds);
   }
 
   return results;
@@ -484,6 +615,390 @@ export async function analyzePaperRelevanceWithQwen(params: {
  */
 export function isQwenAvailable(): boolean {
   return !!API_KEY;
+}
+
+export interface PaperSynthesisInput {
+  id: string;
+  title: string;
+  year: number;
+  label: string;
+  relevanceReason: string;
+  reviewCategory: string;
+  supportedClaim: string;
+  abstractRelevanceAnalysis?: {
+    userNeed: string;
+    abstractSummary: string;
+    matchPoints: string;
+    limitations: string;
+    finalLabelReason: string;
+  };
+  sectionRelevanceAnalysis?: {
+    userNeed: string;
+    evidenceLevel: string;
+    matchedSections: string[];
+    evidenceSummary: string;
+    matchPoints: string;
+    limitations: string;
+    finalDecision: string;
+  };
+}
+
+export interface PaperComparisonItem {
+  id: string;
+  title: string;
+  methodType: string;
+  spatialEvidence: string;
+  frequencyEvidence: string;
+  fusionEvidence: string;
+  experimentEvidence: string;
+  datasetEvidence: string;
+  generalizationEvidence: string;
+  limitation: string;
+  recommendation: "strong" | "extended" | "not_recommended";
+}
+
+export interface ReviewOutlineItem {
+  sectionTitle: string;
+  sectionGoal: string;
+  paperIds: string[];
+  keyArgument: string;
+  writingSuggestion: string;
+}
+
+export interface PaperSynthesis {
+  overallSummary: string;
+  researchDirections: {
+    name: string;
+    summary: string;
+    paperIds: string[];
+  }[];
+  priorityReadingList: {
+    id: string;
+    title: string;
+    priority: number;
+    reason: string;
+  }[];
+  limitations: string;
+  nextSteps: string;
+  comparisonMatrix?: PaperComparisonItem[];
+  reviewOutline?: ReviewOutlineItem[];
+}
+
+function buildSynthesisPrompt(
+  keywords: string,
+  detailDescription: string | undefined,
+  abstractText: string | undefined,
+  papers: PaperSynthesisInput[]
+): string {
+  const userInputParts: string[] = [];
+
+  if (keywords.trim()) {
+    userInputParts.push(`关键词：${keywords.trim()}`);
+  }
+
+  if (detailDescription && detailDescription.trim()) {
+    userInputParts.push(`细节描述：${detailDescription.trim()}`);
+  }
+
+  if (abstractText && abstractText.trim()) {
+    userInputParts.push(`用户研究摘要/问题：${abstractText.trim()}`);
+  }
+
+  const userInput =
+    userInputParts.join("\n") || "用户未提供具体关键词和描述";
+
+  const paperList = papers
+    .map((p, index) => {
+      const parts: string[] = [
+        `${index + 1}. [${p.id}] ${p.title} (${p.year})`,
+      ];
+
+      parts.push(`标签：${p.label === "strong" ? "强相关" : p.label === "extended" ? "扩展阅读" : "不推荐"}`);
+      parts.push(`分类：${p.reviewCategory}`);
+      parts.push(`推荐理由：${p.relevanceReason}`);
+      parts.push(`可支撑观点：${p.supportedClaim}`);
+
+      if (p.abstractRelevanceAnalysis) {
+        parts.push(`摘要级分析：${p.abstractRelevanceAnalysis.abstractSummary}`);
+      }
+
+      if (p.sectionRelevanceAnalysis) {
+        parts.push(`证据级别：${p.sectionRelevanceAnalysis.evidenceLevel}`);
+        parts.push(`局部证据：${p.sectionRelevanceAnalysis.evidenceSummary}`);
+      }
+
+      return parts.join("\n");
+    })
+    .join("\n\n");
+
+  return `你是一位学术论文综合分析助手。请根据用户检索条件和提供的论文列表，生成一份"多论文综合分析"报告。
+
+【用户检索条件】
+${userInput}
+
+【候选论文列表】
+${paperList}
+
+【重要边界】
+1. 只能基于提供的论文信息进行分析，不要假装阅读全文。
+2. 不要编造论文中没有的内容。
+3. 如果某些信息无法从输入中推断，要诚实说明。
+4. 输出必须是纯 JSON 对象，不要 markdown，不要解释性前后文。
+
+【输出格式】请生成以下结构的 JSON 对象：
+{
+  "overallSummary": "中文，不超过 200 字。总结这批论文整体在讲什么，核心研究方向是什么。",
+  "researchDirections": [
+    {
+      "name": "方向名称，不超过 20 字",
+      "summary": "中文，不超过 80 字。说明该方向的核心内容。",
+      "paperIds": ["相关论文 ID 数组"]
+    }
+  ],
+  "priorityReadingList": [
+    {
+      "id": "论文 ID",
+      "title": "论文标题",
+      "priority": 1-5 的数字，1 表示最高优先级",
+      "reason": "中文，不超过 80 字。说明为什么优先阅读这篇。"
+    }
+  ],
+  "limitations": "中文，不超过 150 字。说明当前检索结果有什么不足，例如缺少什么方面的论文。",
+  "nextSteps": "中文，不超过 150 字。给用户下一步阅读建议，例如建议先读哪几篇，或建议补充检索什么方向。",
+  "comparisonMatrix": [
+    {
+      "id": "论文 ID",
+      "title": "论文标题",
+      "methodType": "中文，不超过 30 字。总结该方法属于什么类型，如频域分析、空间域分析、融合方法等。",
+      "spatialEvidence": "中文，不超过 60 字。空间域相关证据，如空间特征、空间不一致性等。未找到写'未找到明确证据'。",
+      "frequencyEvidence": "中文，不超过 60 字。频域相关证据，如 FFT、DCT、小波变换、频谱分析等。未找到写'未找到明确证据'。",
+      "fusionEvidence": "中文，不超过 60 字。空频融合相关证据，如多尺度融合、特征融合、注意力融合等。未找到写'未找到明确证据'。",
+      "experimentEvidence": "中文，不超过 60 字。实验设置、对比实验、消融实验等。未找到写'未找到明确证据'。",
+      "datasetEvidence": "中文，不超过 60 字。使用的数据集，如 FaceForensics++、Celeb-DF 等。未找到写'未找到明确证据'。",
+      "generalizationEvidence": "中文，不超过 60 字。泛化能力、跨数据集测试等。未找到写'未找到明确证据'。",
+      "limitation": "中文，不超过 60 字。该论文的局限性或不足。",
+      "recommendation": "strong | extended | not_recommended"
+    }
+  ],
+  "reviewOutline": [
+    {
+      "sectionTitle": "中文，综述小节标题，不超过 30 字。",
+      "sectionGoal": "中文，不超过 60 字。说明这个小节解决什么问题。",
+      "paperIds": ["适合放入该小节的论文 ID 数组"],
+      "keyArgument": "中文，不超过 80 字。这个小节可以表达的核心观点。",
+      "writingSuggestion": "中文，不超过 80 字。给出中文写作建议，如如何组织内容、如何对比等。"
+    }
+  ]
+}
+
+【研究方向划分要求】
+1. 根据论文的 reviewCategory、relevanceReason、supportedClaim 等信息划分方向。
+2. 方向数量建议 2-5 个，不要太多。
+3. 每个方向必须包含至少 1 篇论文。
+4. 方向名称要简洁明了，例如"频域分析方法"、"数据集与基准"、"时序建模方法"等。
+
+【优先阅读排序要求】
+1. 优先选择 label 为"strong"的论文。
+2. 考虑证据级别（experiment、dataset、method 等）的完整性。
+3. 优先阅读列表建议 3-5 篇。
+4. priority 数字越小优先级越高。
+5. reason 要具体说明为什么这篇值得优先阅读。
+
+【局限性分析要求】
+1. 诚实说明当前检索结果的不足。
+2. 可以从以下角度分析：
+   - 论文数量是否足够
+   - 是否缺少某类方法（如频域方法、时序方法等）
+   - 是否缺少最新论文
+   - 是否缺少特定数据集或基准的论文
+3. 不要编造不存在的不足。
+
+【下一步建议要求】
+1. 给出具体可执行的阅读顺序建议。
+2. 如果需要补充检索，说明建议检索什么关键词。
+3. 建议要针对用户的研究需求。
+
+【论文对比矩阵要求】
+1. 对每篇论文生成对比信息。
+2. methodType 总结方法类型，如"频域分析方法"、"空间域方法"、"空频融合"、"时序建模"等。
+3. 各类证据优先从 sectionRelevanceAnalysis 和 abstractRelevanceAnalysis 中提取。
+4. 如果某类证据未找到，写"未找到明确证据"，不要编造。
+5. limitation 要诚实说明该论文的不足之处。
+6. recommendation 要与原论文的 label 保持一致或基于证据重新判断。
+
+【综述写作大纲要求】
+1. 生成 3-5 个综述小节。
+2. 每个小节必须分配至少 1 篇论文。
+3. sectionTitle 要能概括该小节主题。
+4. keyArgument 要能表达该小节的核心观点。
+5. writingSuggestion 要给出具体写作建议，如如何组织、如何对比不同方法。
+6. 不要生成完整综述正文，只生成结构化大纲。
+
+请对上述 ${papers.length} 篇论文生成综合分析，输出 JSON 对象：`;
+}
+
+function parseSynthesisResponse(content: string): PaperSynthesis {
+  const cleanedContent = content.trim();
+
+  // 提取 JSON
+  const jsonBlockMatch = cleanedContent.match(/```json\s*([\s\S]*?)\s*```/);
+  let jsonStr: string;
+  if (jsonBlockMatch) {
+    jsonStr = jsonBlockMatch[1].trim();
+  } else {
+    const arrayStart = cleanedContent.indexOf("{");
+    const arrayEnd = cleanedContent.lastIndexOf("}");
+    if (arrayStart >= 0 && arrayEnd > arrayStart) {
+      jsonStr = cleanedContent.slice(arrayStart, arrayEnd + 1);
+    } else {
+      jsonStr = cleanedContent;
+    }
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonStr);
+  } catch (parseError) {
+    console.error("[qwen/synthesis] JSON 解析失败:", parseError);
+    throw new Error("合成分析返回内容无法解析为 JSON");
+  }
+
+  if (typeof parsed !== "object" || parsed === null) {
+    throw new Error("合成分析返回内容格式异常");
+  }
+
+  const result = parsed as Record<string, unknown>;
+
+  // 构建合成结果，提供默认值
+  const synthesis: PaperSynthesis = {
+    overallSummary:
+      typeof result.overallSummary === "string"
+        ? result.overallSummary
+        : "综合分析暂未生成",
+    researchDirections: Array.isArray(result.researchDirections)
+      ? result.researchDirections.map((d: unknown) => {
+          const dir = d as Record<string, unknown>;
+          return {
+            name: typeof dir.name === "string" ? dir.name : "未分类",
+            summary: typeof dir.summary === "string" ? dir.summary : "",
+            paperIds: Array.isArray(dir.paperIds)
+              ? dir.paperIds.filter((id) => typeof id === "string")
+              : [],
+          };
+        })
+      : [],
+    priorityReadingList: Array.isArray(result.priorityReadingList)
+      ? result.priorityReadingList.map((p: unknown) => {
+          const item = p as Record<string, unknown>;
+          return {
+            id: typeof item.id === "string" ? item.id : "",
+            title: typeof item.title === "string" ? item.title : "",
+            priority: typeof item.priority === "number" ? item.priority : 5,
+            reason: typeof item.reason === "string" ? item.reason : "",
+          };
+        })
+      : [],
+    limitations:
+      typeof result.limitations === "string"
+        ? result.limitations
+        : "暂未发现明显不足",
+    nextSteps:
+      typeof result.nextSteps === "string"
+        ? result.nextSteps
+        : "建议优先阅读标记为强相关的论文",
+    comparisonMatrix: Array.isArray(result.comparisonMatrix)
+      ? result.comparisonMatrix.map((m: unknown) => {
+          const item = m as Record<string, unknown>;
+          return {
+            id: typeof item.id === "string" ? item.id : "",
+            title: typeof item.title === "string" ? item.title : "",
+            methodType: typeof item.methodType === "string" ? item.methodType : "",
+            spatialEvidence: typeof item.spatialEvidence === "string" ? item.spatialEvidence : "未找到明确证据",
+            frequencyEvidence: typeof item.frequencyEvidence === "string" ? item.frequencyEvidence : "未找到明确证据",
+            fusionEvidence: typeof item.fusionEvidence === "string" ? item.fusionEvidence : "未找到明确证据",
+            experimentEvidence: typeof item.experimentEvidence === "string" ? item.experimentEvidence : "未找到明确证据",
+            datasetEvidence: typeof item.datasetEvidence === "string" ? item.datasetEvidence : "未找到明确证据",
+            generalizationEvidence: typeof item.generalizationEvidence === "string" ? item.generalizationEvidence : "未找到明确证据",
+            limitation: typeof item.limitation === "string" ? item.limitation : "",
+            recommendation: (item.recommendation as "strong" | "extended" | "not_recommended") || "extended",
+          };
+        })
+      : [],
+    reviewOutline: Array.isArray(result.reviewOutline)
+      ? result.reviewOutline.map((o: unknown) => {
+          const item = o as Record<string, unknown>;
+          return {
+            sectionTitle: typeof item.sectionTitle === "string" ? item.sectionTitle : "",
+            sectionGoal: typeof item.sectionGoal === "string" ? item.sectionGoal : "",
+            paperIds: Array.isArray(item.paperIds)
+              ? item.paperIds.filter((id) => typeof id === "string")
+              : [],
+            keyArgument: typeof item.keyArgument === "string" ? item.keyArgument : "",
+            writingSuggestion: typeof item.writingSuggestion === "string" ? item.writingSuggestion : "",
+          };
+        })
+      : [],
+  };
+
+  return synthesis;
+}
+
+/**
+ * 使用 Qwen 生成多论文综合分析
+ */
+export async function generatePaperSynthesisWithQwen(params: {
+  keywords: string;
+  detailDescription?: string;
+  abstractText?: string;
+  papers: PaperSynthesisInput[];
+}): Promise<PaperSynthesis> {
+  const { keywords, detailDescription, abstractText, papers } = params;
+
+  if (!API_KEY) {
+    throw new Error("DASHSCOPE_API_KEY 未配置");
+  }
+
+  // 限制分析论文数量
+  const limitedPapers = papers.slice(0, AI_ANALYSIS_LIMIT);
+
+  if (limitedPapers.length === 0) {
+    throw new Error("没有论文可用于综合分析");
+  }
+
+  const messages = [
+    {
+      role: "system",
+      content:
+        "你是一位专业的论文综合分析助手。你需要根据用户检索条件和论文列表生成综合分析，包括整体总结、方向划分、优先阅读建议、局限性分析和下一步建议。输出必须是严格 JSON 格式。",
+    },
+    {
+      role: "user",
+      content: buildSynthesisPrompt(
+        keywords,
+        detailDescription,
+        abstractText,
+        limitedPapers
+      ),
+    },
+  ];
+
+  console.log("[qwen/synthesis] 开始调用 Qwen 合成分析...");
+  console.log("[qwen/synthesis] 论文数量:", limitedPapers.length);
+  console.log("[qwen/synthesis] 模型:", QWEN_MODEL);
+  console.log("[qwen/synthesis] 关键词:", keywords);
+  console.log("[qwen/synthesis] 超时设置:", QWEN_TIMEOUT_MS, "ms");
+
+  const content = await callQwenWithTimeout(messages, QWEN_TIMEOUT_MS);
+
+  console.log("[qwen/synthesis] Qwen 返回内容长度:", content.length);
+
+  const synthesis = parseSynthesisResponse(content);
+
+  console.log("[qwen/synthesis] 合成分析生成成功");
+  console.log("[qwen/synthesis] 方向数量:", synthesis.researchDirections.length);
+  console.log("[qwen/synthesis] 优先阅读数量:", synthesis.priorityReadingList.length);
+
+  return synthesis;
 }
 
 function buildMetadataExtractionPrompt(
@@ -506,72 +1021,53 @@ ${firstPagesText}
 
 请从上述文本中提取以下信息：
 
-1. **correctedTitle**: 论文的真实标题
+1. correctedTitle: 论文的真实标题
    - 从文本中找到最可能的论文标题
    - 通常出现在第一页顶部或摘要上方
    - 如果不确定，保持原有标题
    - 如果现有标题看起来完整正确，可以保持不变
 
-2. **abstractSnippet**: 摘要片段
-   - 优先提取文本中明确的 Abstract / 摘要部分核心内容（前 2-3 句）
-   - 如果没有明确 Abstract，不要直接返回空字符串；请从前几页中选择能够概括论文研究目的、方法或主要贡献的连续段落作为 abstractSnippet
-   - 如果使用的是概括性片段而非正式 Abstract，必须在 notes 中说明
-   - abstractSnippet 必须来自提供的 PDF 前几页文本，不要编造摘要内容
-   - 只有在前几页文本确实没有任何可概括研究目的、方法或贡献的内容时，才返回空字符串 ""
+2. abstractSnippet: 摘要片段
+   - 优先提取明确的 Abstract 摘要部分核心内容
+   - 如果没有明确 Abstract，则从前几页中提取能概括论文研究目的、方法、贡献的段落作为 abstractSnippet
+   - 如果使用的不是正式 Abstract，需要在 notes 中说明
+   - 不要编造摘要内容，必须来自提供文本
 
-3. **introSnippet**: 引言片段
-   - 优先提取 Introduction 或引言部分的开头一小段（1-2 句）
-   - 如果没有明确 Introduction，可以提取前几页中介绍研究背景或问题动机的连续片段
-   - 如果使用的是背景/动机片段而非正式 Introduction，必须在 notes 中说明
-   - introSnippet 必须来自提供的 PDF 前几页文本，不要编造
-   - 只有确实找不到可用背景/引言内容时，才返回空字符串 ""
+3. introSnippet: 引言片段
+   - 提取 Introduction 或引言部分的开头一小段
+   - 如果找不到引言，返回空字符串
 
-4. **confidence**: 置信度（0-1）
-   - 1.0: 非常确定提取的标题正确
-   - 0.7-0.9: 较确定
-   - 0.5-0.6: 一般
-   - <0.5: 不确定，标题可能来自文本中的其他位置
+4. confidence: 置信度（0-1）
+   - 如果找到正式标题和摘要，confidence >= 0.8
+   - 如果只有标题或摘要之一，confidence 约 0.6-0.7
+   - 如果都无法确定，confidence < 0.5
 
-5. **notes**: 备注说明
-   - 说明提取过程中的任何特殊情况
-   - 例如："标题来自第一页顶部"、"未找到明确摘要"等
+5. notes: 备注说明
+   - 说明标题、摘要、引言的来源
+   - 如果未找到明确 Abstract 或 Introduction，必须说明原因
 
-## 输出要求
+## 输出要求（非常重要）
 
-1. **输出必须是纯 JSON 对象，不要输出 markdown**
-2. 所有字段必须存在
-3. correctedTitle 不能为空
-4. confidence 为 0-1 之间的数字
-5. 所有文字字段使用中文（标题本身可能是英文）
+1. 输出必须是纯 JSON 对象，不要 markdown，不要用 \`\`\`json 包裹。
+2. 不要输出任何解释性文字，只要 JSON。
+3. 所有字段必须存在，不能缺失。
+4. correctedTitle 不能为空，找不到就保持原标题。
+5. confidence 为 0-1 之间的数字。
+6. 标题保持原文；notes 使用中文。
+7. abstractSnippet 和 introSnippet 找不到就返回空字符串 ""。
 
-## 输出示例
+请输出严格的 JSON 对象，例如：
+{"correctedTitle":"...","abstractSnippet":"...","introSnippet":"...","confidence":0.8,"notes":"..."}
 
-{
-  "correctedTitle": "Spatial-Frequency Collaborative Learning for Deepfake Detection",
-  "abstractSnippet": "我们提出了一种空间 - 频域协同学习方法用于深度伪造检测。该方法通过融合空间域和频域特征，提升了检测的泛化能力。",
-  "introSnippet": "深度伪造技术的快速发展对内容真实性检测提出了严峻挑战。现有方法主要集中在空间域特征分析...",
-  "confidence": 0.95,
-  "notes": "标题来自第一页顶部，摘要和引言提取自对应章节"
-}
-
-请根据提供的文本提取元数据，输出 JSON 对象（不要输出任何其他内容）：`;
+现在请提取：`;
 }
 
 function parseMetadataExtractionResponse(
   content: string,
   existingTitle: string
 ): PaperMetadataExtractionResult {
-  let cleanedContent = content.trim();
-
-  const jsonBlockMatch = cleanedContent.match(/```json\s*([\s\S]*?)\s*```/);
-  if (jsonBlockMatch) {
-    cleanedContent = jsonBlockMatch[1];
-  } else {
-    const genericBlockMatch = cleanedContent.match(/```\s*([\s\S]*?)\s*```/);
-    if (genericBlockMatch) {
-      cleanedContent = genericBlockMatch[1];
-    }
-  }
+  const rawContentRef = { value: "" };
+  const cleanedContent = robustParseJson(content, rawContentRef);
 
   let parsed: unknown;
   try {
@@ -579,7 +1075,15 @@ function parseMetadataExtractionResponse(
   } catch (parseError) {
     console.error("[qwen/metadata] JSON 解析失败:", parseError);
     console.error("[qwen/metadata] 原始内容:", content);
-    throw new Error("Qwen 返回内容无法解析为 JSON");
+    console.error("[qwen/metadata] 清理后内容:", cleanedContent);
+    // 不要抛出错误，返回默认结果，让调用者记录 issue
+    return {
+      correctedTitle: existingTitle,
+      abstractSnippet: "",
+      introSnippet: "",
+      confidence: 0,
+      notes: "Qwen 返回内容无法解析为 JSON",
+    };
   }
 
   if (typeof parsed !== "object" || parsed === null) {
@@ -647,7 +1151,7 @@ export async function extractPaperMetadataWithQwen(params: {
   console.log("[qwen/metadata] firstPagesText length:", firstPagesText.length);
   console.log("[qwen/metadata] limitedText length:", limitedText.length);
 
-  const content = await callQwenWithTimeout(messages, REQUEST_TIMEOUT_MS);
+  const content = await callQwenWithTimeout(messages, QWEN_TIMEOUT_MS);
 
   console.log("[qwen/metadata] Qwen 返回内容长度:", content.length);
 

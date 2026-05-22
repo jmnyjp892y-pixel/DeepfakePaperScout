@@ -1,0 +1,58 @@
+{
+  "executedAt": "2026-05-22T09:16:00.668Z",
+  "targetIds": [
+    "P021",
+    "P044",
+    "P048",
+    "P049"
+  ],
+  "repairedCount": 4,
+  "stillPartialCount": 0,
+  "repairedIds": [
+    "P021",
+    "P044",
+    "P048",
+    "P049"
+  ],
+  "stillPartialIds": [],
+  "details": [
+    {
+      "id": "P021",
+      "beforeStatus": "partial_enriched",
+      "afterStatus": "enriched",
+      "titleUpdated": false,
+      "abstractFound": true,
+      "introFound": true,
+      "method": "rule"
+    },
+    {
+      "id": "P044",
+      "beforeStatus": "partial_enriched",
+      "afterStatus": "enriched",
+      "titleUpdated": false,
+      "abstractFound": true,
+      "introFound": true,
+      "method": "fallback"
+    },
+    {
+      "id": "P048",
+      "beforeStatus": "partial_enriched",
+      "afterStatus": "enriched",
+      "titleUpdated": false,
+      "abstractFound": true,
+      "introFound": true,
+      "method": "rule"
+    },
+    {
+      "id": "P049",
+      "beforeStatus": "partial_enriched",
+      "afterStatus": "enriched",
+      "titleUpdated": false,
+      "abstractFound": true,
+      "introFound": false,
+      "method": "fallback"
+    }
+  ],
+  "warnings": [],
+  "nextStepSuggestion": "需要对修复成功的 4 篇论文补跑 extract-sections (force=true)。"
+}

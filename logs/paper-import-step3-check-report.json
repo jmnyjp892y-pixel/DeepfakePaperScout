@@ -1,0 +1,25 @@
+{
+  "checkedAt": "2026-05-22T08:11:07Z",
+  "papersJsonExists": true,
+  "totalRecords": 51,
+  "expectedRecords": 51,
+  "idRangeComplete": true,
+  "fileRangeComplete": true,
+  "pdfFilesAllExist": true,
+  "oldRecordsPreserved": true,
+  "newRecordsPendingEnrich": true,
+  "duplicateIds": [],
+  "duplicateFiles": [],
+  "missingPdfFiles": [],
+  "backupFileExists": false,
+  "backupFiles": [],
+  "importReportExists": false,
+  "warnings": [
+    "Step 3 备份文件不存在：papers.before-import.{timestamp}.json",
+    "Step 3 导入报告不存在：logs/paper-import-papersjson-report.json"
+  ],
+  "step3CoreDataComplete": true,
+  "step3FullyComplete": false,
+  "nextStepAllowed": true,
+  "nextStepSuggestion": "Step 3 核心数据完成（51 篇论文已入库，P001-P008 enriched 保留，P009-P051 pending_enrich）。但流程文档不完整：缺失备份文件和导入报告。建议补充生成导入报告后再进入 Step 4。"
+}

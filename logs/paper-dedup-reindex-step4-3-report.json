@@ -1,0 +1,57 @@
+{
+  "executedAt": "2026-05-22T08:52:45.604Z",
+  "beforeCount": 51,
+  "removedDuplicates": [
+    {
+      "removedId": "P046",
+      "keptId": "P020",
+      "title": "Exposing Lip-syncing Deepfakes from Mouth Inconsistencies"
+    },
+    {
+      "removedId": "P051",
+      "keptId": "P027",
+      "title": "Generalizing Face Forgery Detection with High-frequency Features"
+    }
+  ],
+  "afterCount": 49,
+  "finalRange": "P001-P049",
+  "renumbered": [
+    {
+      "oldId": "P047",
+      "newId": "P046"
+    },
+    {
+      "oldId": "P048",
+      "newId": "P047"
+    },
+    {
+      "oldId": "P049",
+      "newId": "P048"
+    },
+    {
+      "oldId": "P050",
+      "newId": "P049"
+    }
+  ],
+  "backupFile": "public/paper/papers.before-dedup-reindex.20260522165011.json",
+  "duplicateArchiveDir": "public/paper/duplicate_archive/20260522165011",
+  "validEnrichedCount": 45,
+  "partialEnrichedCount": 4,
+  "partialIds": [
+    "P021",
+    "P044",
+    "P048",
+    "P049"
+  ],
+  "duplicateIds": [],
+  "duplicateFiles": [],
+  "missingPdfFiles": [],
+  "warnings": [
+    "Section 缓存不存在：P047.sections.json",
+    "Section 缓存不存在：P048.sections.json",
+    "Section 缓存不存在：P049.sections.json",
+    "Section 缓存不存在：P050.sections.json"
+  ],
+  "canEnterStep5": true,
+  "nextStepSuggestion": "如果只对 valid enriched 论文执行 extract-sections，则可以进入 Step 5；partial_enriched 可后续单独修复。"
+}

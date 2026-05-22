@@ -229,11 +229,19 @@ export async function searchLocalPapers(params: SearchParams): Promise<Paper[]> 
   // 按分数从高到低排序
   scoredPapers.sort((a, b) => b.score - a.score);
 
+  // 排除 partial_enriched 论文 (P021, P044, P048, P049)
+  const EXCLUDED_IDS = ["P021", "P044", "P048", "P049"];
+
   // 年份过滤
   const startYear = params.startYear ? Number.parseInt(params.startYear, 10) : null;
   const endYear = params.endYear ? Number.parseInt(params.endYear, 10) : null;
 
   const filteredPapers = scoredPapers.filter(({ metadata }) => {
+    // 排除 partial_enriched 论文
+    if (EXCLUDED_IDS.includes(metadata.id)) {
+      return false;
+    }
+
     const year = metadata.year ?? extractYearFromTitle(metadata.title);
     if (year === 0) return true; // 无法提取年份的保留
 
