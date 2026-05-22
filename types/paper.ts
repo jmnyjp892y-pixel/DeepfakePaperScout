@@ -1,4 +1,4 @@
-export type PaperLabel = "strong" | "extended";
+export type PaperLabel = "strong" | "extended" | "not_recommended";
 
 export interface Paper {
   id: string;

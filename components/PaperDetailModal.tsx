@@ -70,7 +70,7 @@ export default function PaperDetailModal({
           </div>
 
           <p className="mt-4 text-base text-gray-600">
-            {paper.authors} · {paper.year}
+            年份：{paper.year}
           </p>
 
           <a
@@ -79,7 +79,7 @@ export default function PaperDetailModal({
             rel="noopener noreferrer"
             className="mt-1 inline-block text-base text-blue-900 hover:underline"
           >
-            {paper.arxivLink}
+            打开论文 PDF
           </a>
 
           <div className="mt-8 space-y-6">
@@ -88,7 +88,9 @@ export default function PaperDetailModal({
                 摘要
               </p>
               <p className="mt-2 text-base leading-7 text-gray-800">
-                {paper.abstract}
+                {paper.abstract === "Local PDF file. Abstract extraction is not enabled in this version."
+                  ? "当前版本暂未提取 PDF 摘要，后续可接入大模型自动生成摘要与相关性判断。"
+                  : paper.abstract}
               </p>
             </div>
 

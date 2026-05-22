@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import ResultSummary, { type FilterTab } from "@/components/ResultSummary";
@@ -8,7 +8,7 @@ import PaperCard from "@/components/PaperCard";
 import PaperDetailModal from "@/components/PaperDetailModal";
 import { mockPapers } from "@/data/mockPapers";
 import { getSearchCriteria, type SearchCriteria } from "@/lib/storage";
-import type { Paper } from "@/types/paper";
+import type { Paper, PaperLabel } from "@/types/paper";
 
 const DEFAULT_CRITERIA: SearchCriteria = {
   researchField: "Deepfake Detection",
@@ -25,14 +25,27 @@ function filterPapers(papers: Paper[], tab: FilterTab): Paper[] {
   return papers;
 }
 
+/**
+ * 生成查询 ID：Q-时间戳 - 随机短码
+ */
+function generateQueryId(): string {
+  const timestamp = Date.now();
+  const shortCode = Math.random().toString(36).substring(2, 7);
+  return `Q-${timestamp}-${shortCode}`;
+}
+
 export default function ResultsPage() {
   const [criteria, setCriteria] = useState<SearchCriteria>(DEFAULT_CRITERIA);
   const [activeTab, setActiveTab] = useState<FilterTab>("all");
   const [selectedPaper, setSelectedPaper] = useState<Paper | null>(null);
   const [papers, setPapers] = useState<Paper[]>([]);
   const [loading, setLoading] = useState(true);
-  const [dataSource, setDataSource] = useState<"本地 PDF 论文库" | "本地模拟数据">("本地 PDF 论文库");
+  const [aiLoading, setAiLoading] = useState(false);
+  const [dataSource, setDataSource] = useState<"本地 PDF 论文库" | "本地模拟数据" | "AI 相关性判断结果">("本地 PDF 论文库");
   const [warningMessage, setWarningMessage] = useState<string | null>(null);
+
+  // 防止重复记录日志
+  const hasLoggedRef = useRef(false);
 
   // 调试信息状态
   const [debugInfo, setDebugInfo] = useState<{
@@ -84,9 +97,21 @@ export default function ResultsPage() {
 
     async function fetchPapers() {
       setLoading(true);
+      setAiLoading(false);
       setWarningMessage(null);
+      hasLoggedRef.current = false; // 重置日志标志
+
+      // 生成 queryId
+      const currentQueryId = generateQueryId();
+
+      let aiLatencyMs = 0;
+      let aiResultCount = 0;
+      let notRecommendedCount = 0;
+      let fallbackType: "none" | "ai_to_local" | "local_to_mock" | "error_to_mock" = "none";
+      let errorMessage = "";
 
       try {
+        // 第一阶段：本地检索
         const response = await fetch(apiUrl);
         console.log("[results] response status:", response.status);
 
@@ -100,9 +125,9 @@ export default function ResultsPage() {
         const apiPapersCount = Array.isArray(data?.papers) ? data.papers.length : 0;
 
         // 核心逻辑：只有 papers.length > 0 且无 fallback 标志时才用本地结果
-        let resolvedPapers: Paper[];
-        let resolvedDataSource: "本地 PDF 论文库" | "本地模拟数据";
-        let resolvedWarningMessage: string | null = null;
+        let localPapers: Paper[];
+        let localDataSource: "本地 PDF 论文库" | "本地模拟数据" = "本地 PDF 论文库";
+        let localWarningMessage: string | null = null;
 
         if (
           apiPapersCount > 0 &&
@@ -110,42 +135,196 @@ export default function ResultsPage() {
           !data.error
         ) {
           // 使用 API 返回的论文
-          resolvedPapers = data.papers;
-          resolvedDataSource = "本地 PDF 论文库";
-          console.log("[results] using local papers:", resolvedPapers.length);
+          localPapers = data.papers;
+          localDataSource = "本地 PDF 论文库";
+          console.log("[results] using local papers:", localPapers.length);
         } else {
           // 回退到 mockPapers
-          resolvedPapers = mockPapers;
-          resolvedDataSource = "本地模拟数据";
-          resolvedWarningMessage = data.errorDetail || data.message || "未在本地 PDF 论文库中找到匹配论文，当前展示本地模拟数据。";
+          localPapers = mockPapers;
+          localDataSource = "本地模拟数据";
+          localWarningMessage = data.errorDetail || data.message || "未在本地 PDF 论文库中找到匹配论文，当前展示本地模拟数据。";
           console.log("[results] fallback to mockPapers, reason:", data.shouldFallbackToMock || data.error || "empty papers");
+          fallbackType = data.error ? "error_to_mock" : "local_to_mock";
+          if (data.error || data.errorDetail) {
+            errorMessage = data.errorDetail || data.message || "本地检索失败";
+          }
+        }
+
+        // 第二阶段：如果有本地检索结果，尝试调用 AI 相关性判断
+        let finalPapers: Paper[];
+        let finalDataSource: typeof dataSource = localDataSource;
+        let finalWarningMessage: string | null = localWarningMessage;
+
+        if (localPapers.length > 0 && localDataSource === "本地 PDF 论文库") {
+          setAiLoading(true);
+          const aiStartTime = Date.now();
+
+          try {
+            // 调用 AI 相关性判断
+            const aiResponse = await fetch("/api/ai/relevance", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                keywords: requestKeywords,
+                detailDescription: activeCriteria.detailDescription,
+                abstractText: activeCriteria.abstractText,
+                papers: localPapers.map(p => ({ id: p.id, title: p.title })),
+              }),
+            });
+
+            const aiData = await aiResponse.json();
+            console.log("[results] AI response:", aiData);
+
+            aiLatencyMs = Date.now() - aiStartTime;
+
+            if (
+              aiData.source === "qwen" &&
+              Array.isArray(aiData.results) &&
+              aiData.results.length > 0
+            ) {
+              aiResultCount = aiData.results.length;
+
+              // 统计 not_recommended 数量
+              notRecommendedCount = aiData.results.filter(
+                (r: { label: string }) => r.label === "not_recommended"
+              ).length;
+
+              // 合并 AI 结果到论文
+              const aiResultsMap = new Map<string, { label: PaperLabel; relevanceReason: string; reviewCategory: string; supportedClaim: string }>(
+                aiData.results.map((r: { id: string; label: PaperLabel; relevanceScore: number; relevanceReason: string; reviewCategory: string; supportedClaim: string }) => [r.id, { label: r.label, relevanceReason: r.relevanceReason, reviewCategory: r.reviewCategory, supportedClaim: r.supportedClaim }])
+              );
+
+              const mergedPapers: Paper[] = localPapers
+                .map((paper) => {
+                  const aiResult = aiResultsMap.get(paper.id);
+                  if (!aiResult) {
+                    return paper;
+                  }
+                  return {
+                    ...paper,
+                    label: aiResult.label === "not_recommended" ? "extended" : aiResult.label,
+                    relevanceReason: aiResult.relevanceReason,
+                    reviewCategory: aiResult.reviewCategory,
+                    supportedClaim: aiResult.supportedClaim,
+                  };
+                })
+                .filter((paper) => {
+                  // 过滤掉 not_recommended 的论文
+                  const aiResult = aiResultsMap.get(paper.id);
+                  if (aiResult?.label === "not_recommended") {
+                    return false;
+                  }
+                  return true;
+                });
+
+              if (mergedPapers.length > 0) {
+                finalPapers = mergedPapers;
+                finalDataSource = "AI 相关性判断结果";
+                finalWarningMessage = null;
+                console.log("[results] AI 筛选后论文数量:", mergedPapers.length);
+              } else {
+                // AI 过滤后为 0，回退本地结果
+                finalPapers = localPapers;
+                finalDataSource = localDataSource;
+                finalWarningMessage = "AI 未筛选出推荐论文，当前展示本地标题检索结果。";
+                fallbackType = "ai_to_local";
+                console.log("[results] AI 过滤后为 0，回退本地结果");
+              }
+            } else {
+              // AI 返回空或格式异常，回退本地结果
+              finalPapers = localPapers;
+              finalDataSource = localDataSource;
+              finalWarningMessage = aiData.message || "AI 相关性判断暂时不可用，当前展示本地标题检索结果。";
+              fallbackType = "ai_to_local";
+              console.log("[results] AI 返回空结果，回退本地");
+            }
+          } catch (aiError) {
+            console.error("[results] AI 调用错误:", aiError);
+            aiLatencyMs = Date.now() - aiStartTime;
+            // AI 调用失败，回退本地结果
+            finalPapers = localPapers;
+            finalDataSource = localDataSource;
+            finalWarningMessage = "AI 相关性判断暂时不可用，当前展示本地标题检索结果。";
+            fallbackType = "ai_to_local";
+            errorMessage = aiError instanceof Error ? aiError.message : "AI 调用失败";
+          } finally {
+            setAiLoading(false);
+          }
+        } else {
+          // 没有本地检索结果或已经是 mock 数据，跳过 AI 判断
+          finalPapers = localPapers;
+          finalDataSource = localDataSource;
+          finalWarningMessage = localWarningMessage;
         }
 
         // 更新状态
-        setPapers(resolvedPapers);
-        setDataSource(resolvedDataSource);
-        setWarningMessage(resolvedWarningMessage);
+        setPapers(finalPapers);
+        setDataSource(finalDataSource);
+        setWarningMessage(finalWarningMessage);
 
         // 更新调试信息
-        const filteredForDebug = filterPapers(resolvedPapers, activeTab);
+        const filteredForDebug = filterPapers(finalPapers, activeTab);
         setDebugInfo({
           lastApiUrl: apiUrl,
           requestKeywords,
           localStorageSearchConditions: localStorageJson,
           apiPapersCount,
-          resolvedPapersCount: resolvedPapers.length,
+          resolvedPapersCount: finalPapers.length,
           filteredPapersCount: filteredForDebug.length,
           activeTab,
-          dataSource: resolvedDataSource,
-          warningMessage: resolvedWarningMessage,
-          firstPaperTitle: resolvedPapers[0]?.title || "(无)",
+          dataSource: finalDataSource,
+          warningMessage: finalWarningMessage,
+          firstPaperTitle: finalPapers[0]?.title || "(无)",
         });
 
         console.log("[results] final state:", {
-          papersCount: resolvedPapers.length,
-          dataSource: resolvedDataSource,
+          papersCount: finalPapers.length,
+          dataSource: finalDataSource,
           apiPapersCount,
         });
+
+        // 记录日志（在最终数据确定后）
+        if (!hasLoggedRef.current && !cancelled) {
+          hasLoggedRef.current = true;
+
+          const strongCount = finalPapers.filter((p) => p.label === "strong").length;
+          const extendedCount = finalPapers.filter((p) => p.label === "extended").length;
+
+          const logData = {
+            queryId: currentQueryId,
+            timestamp: new Date().toISOString(),
+            keywords: requestKeywords,
+            detailDescription: activeCriteria.detailDescription || "",
+            abstractProvided: !!activeCriteria.abstractText,
+            startYear: activeCriteria.startYear || "",
+            endYear: activeCriteria.endYear || "",
+            localCandidateCount: apiPapersCount,
+            aiResultCount,
+            strongCount,
+            extendedCount,
+            notRecommendedCount,
+            finalDisplayCount: finalPapers.length,
+            dataSource: finalDataSource,
+            model: aiResultCount > 0 ? (process.env.QWEN_MODEL ?? "qwen-plus") : "none",
+            latencyMs: aiLatencyMs,
+            fallbackType,
+            errorMessage,
+          };
+
+          console.log("[results] 发送日志:", logData);
+
+          fetch("/api/logs/search", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(logData),
+          }).catch((err) => {
+            console.warn("[results] 日志记录失败:", err);
+          });
+        }
 
       } catch (error) {
         if (cancelled) return;
@@ -170,9 +349,51 @@ export default function ResultsPage() {
           firstPaperTitle: mockPapers[0]?.title || "(无)",
         });
 
+        fallbackType = "error_to_mock";
+        errorMessage = error instanceof Error ? error.message : "未知错误";
+
+        // 记录日志
+        if (!hasLoggedRef.current && !cancelled) {
+          hasLoggedRef.current = true;
+
+          const logData = {
+            queryId: currentQueryId,
+            timestamp: new Date().toISOString(),
+            keywords: requestKeywords,
+            detailDescription: activeCriteria.detailDescription || "",
+            abstractProvided: !!activeCriteria.abstractText,
+            startYear: activeCriteria.startYear || "",
+            endYear: activeCriteria.endYear || "",
+            localCandidateCount: 0,
+            aiResultCount: 0,
+            strongCount: 0,
+            extendedCount: 0,
+            notRecommendedCount: 0,
+            finalDisplayCount: mockPapers.length,
+            dataSource: "本地模拟数据" as const,
+            model: "none" as const,
+            latencyMs: 0,
+            fallbackType,
+            errorMessage,
+          };
+
+          console.log("[results] 发送错误日志:", logData);
+
+          fetch("/api/logs/search", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(logData),
+          }).catch((err) => {
+            console.warn("[results] 日志记录失败:", err);
+          });
+        }
+
       } finally {
         if (!cancelled) {
           setLoading(false);
+          setAiLoading(false);
         }
       }
     }
@@ -223,6 +444,12 @@ export default function ResultsPage() {
           {loading && (
             <p className="mt-4 text-base text-gray-600">
               正在检索本地 PDF 论文库...
+            </p>
+          )}
+
+          {aiLoading && (
+            <p className="mt-4 text-base text-blue-600">
+              正在进行 AI 相关性判断...
             </p>
           )}
 
