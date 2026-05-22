@@ -1,0 +1,49 @@
+[
+  {
+    "id": "P001",
+    "file": "P001.pdf",
+    "title": "Beyond Static Artifacts: A Forensic Benchmark for Video Deepfake Reasoning in Vision Language Models",
+    "year": 2026
+  },
+  {
+    "id": "P002",
+    "file": "P002.pdf",
+    "title": "Face-D²CL: Multi-Domain Synergistic Representation with Dual Continual Learning for Facial DeepFake Detection",
+    "year": 2026
+  },
+  {
+    "id": "P003",
+    "file": "P003.pdf",
+    "title": "CURVELET-BASED FREQUENCY-AWARE FEATURE ENHANCEMENT FOR DEEPFAKE DETECTION",
+    "year": 2026
+  },
+  {
+    "id": "P004",
+    "file": "P004.pdf",
+    "title": "Towards Generalizable Deepfake Image Detection with Vision Transformers",
+    "year": 2026
+  },
+  {
+    "id": "P005",
+    "file": "P005.pdf",
+    "title": "Unveiling Deepfakes: A Frequency-Aware Triple Branch Network for Deepfake Detection",
+    "year": 2026
+  },
+  {
+    "id": "P006",
+    "file": "P006.pdf",
+    "title": "Robust Deepfake Detection: Mitigating Spatial Attention Drift via Calibrated Complementary Ensembles",
+    "year": 2026
+  },
+  {
+    "id": "P007",
+    "file": "P007.pdf",
+    "title": "Deepfake Detection in Social Media: A Temporal Artifact Analysis Using 3D Convolutional Neural Networks",
+    "year": 2026
+  },
+  {
+    "id": "P008",
+    "file": "P008.pdf",
+    "title": "Scalable, Energy-Efficient Optical-Neural Architecture for Multiplexed Deepfake Video Detection"
+  }
+]

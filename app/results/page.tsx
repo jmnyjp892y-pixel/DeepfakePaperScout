@@ -6,9 +6,10 @@ import Navbar from "@/components/Navbar";
 import ResultSummary, { type FilterTab } from "@/components/ResultSummary";
 import PaperCard from "@/components/PaperCard";
 import PaperDetailModal from "@/components/PaperDetailModal";
+import SynthesisPanel from "@/components/SynthesisPanel";
 import { mockPapers } from "@/data/mockPapers";
 import { getSearchCriteria, type SearchCriteria } from "@/lib/storage";
-import type { Paper, PaperLabel } from "@/types/paper";
+import type { Paper, PaperLabel, PaperSynthesis } from "@/types/paper";
 
 const DEFAULT_CRITERIA: SearchCriteria = {
   researchField: "Deepfake Detection",
@@ -41,6 +42,8 @@ export default function ResultsPage() {
   const [papers, setPapers] = useState<Paper[]>([]);
   const [loading, setLoading] = useState(true);
   const [aiLoading, setAiLoading] = useState(false);
+  const [synthesisLoading, setSynthesisLoading] = useState(false);
+  const [synthesis, setSynthesis] = useState<PaperSynthesis | null>(null);
   const [dataSource, setDataSource] = useState<"本地 PDF 论文库" | "本地模拟数据" | "AI 相关性判断结果">("本地 PDF 论文库");
   const [warningMessage, setWarningMessage] = useState<string | null>(null);
 
@@ -107,7 +110,7 @@ export default function ResultsPage() {
       let aiLatencyMs = 0;
       let aiResultCount = 0;
       let notRecommendedCount = 0;
-      let fallbackType: "none" | "ai_to_local" | "local_to_mock" | "error_to_mock" = "none";
+      let fallbackType: "none" | "ai_to_local" | "ai_timeout_to_local" | "local_to_mock" | "error_to_mock" = "none";
       let errorMessage = "";
 
       try {
@@ -170,7 +173,13 @@ export default function ResultsPage() {
                 keywords: requestKeywords,
                 detailDescription: activeCriteria.detailDescription,
                 abstractText: activeCriteria.abstractText,
-                papers: localPapers.map(p => ({ id: p.id, title: p.title })),
+                papers: localPapers.map(p => ({
+                  id: p.id,
+                  title: p.title,
+                  abstractSnippet: (p as Paper & { abstractSnippet?: string }).abstractSnippet,
+                  introSnippet: (p as Paper & { abstractSnippet?: string }).introSnippet,
+                  sectionSnippets: (p as Paper & { sectionSnippets?: Paper["sectionSnippets"] }).sectionSnippets,
+                })),
               }),
             });
 
@@ -179,7 +188,16 @@ export default function ResultsPage() {
 
             aiLatencyMs = Date.now() - aiStartTime;
 
-            if (
+            // 检查 AI 超时 fallback
+            if (aiData.shouldFallbackToLocal === true && aiData.source === "ai-timeout-fallback") {
+              // AI 超时：回退本地结果，不显示 0 篇
+              finalPapers = localPapers;
+              finalDataSource = localDataSource;
+              finalWarningMessage = "AI 相关性判断超时，当前展示本地检索结果。";
+              fallbackType = "ai_timeout_to_local";
+              errorMessage = "QWEN_TIMEOUT";
+              console.log("[results] AI 超时，回退本地结果");
+            } else if (
               aiData.source === "qwen" &&
               Array.isArray(aiData.results) &&
               aiData.results.length > 0
@@ -192,8 +210,8 @@ export default function ResultsPage() {
               ).length;
 
               // 合并 AI 结果到论文
-              const aiResultsMap = new Map<string, { label: PaperLabel; relevanceReason: string; reviewCategory: string; supportedClaim: string }>(
-                aiData.results.map((r: { id: string; label: PaperLabel; relevanceScore: number; relevanceReason: string; reviewCategory: string; supportedClaim: string }) => [r.id, { label: r.label, relevanceReason: r.relevanceReason, reviewCategory: r.reviewCategory, supportedClaim: r.supportedClaim }])
+              const aiResultsMap = new Map<string, { label: PaperLabel; relevanceReason: string; reviewCategory: string; supportedClaim: string; abstractRelevanceAnalysis?: Paper["abstractRelevanceAnalysis"]; sectionRelevanceAnalysis?: Paper["sectionRelevanceAnalysis"] }>(
+                aiData.results.map((r: { id: string; label: PaperLabel; relevanceScore: number; relevanceReason: string; reviewCategory: string; supportedClaim: string; abstractRelevanceAnalysis?: Paper["abstractRelevanceAnalysis"]; sectionRelevanceAnalysis?: Paper["sectionRelevanceAnalysis"] }) => [r.id, { label: r.label, relevanceReason: r.relevanceReason, reviewCategory: r.reviewCategory, supportedClaim: r.supportedClaim, abstractRelevanceAnalysis: r.abstractRelevanceAnalysis, sectionRelevanceAnalysis: r.sectionRelevanceAnalysis }])
               );
 
               const mergedPapers: Paper[] = localPapers
@@ -208,6 +226,8 @@ export default function ResultsPage() {
                     relevanceReason: aiResult.relevanceReason,
                     reviewCategory: aiResult.reviewCategory,
                     supportedClaim: aiResult.supportedClaim,
+                    abstractRelevanceAnalysis: aiResult.abstractRelevanceAnalysis,
+                    sectionRelevanceAnalysis: aiResult.sectionRelevanceAnalysis,
                   };
                 })
                 .filter((paper) => {
@@ -218,6 +238,12 @@ export default function ResultsPage() {
                   }
                   return true;
                 });
+
+              // 调试日志：输出第一篇论文的相关性分析
+              if (mergedPapers.length > 0) {
+                console.log("[3B-2] first paper abstractRelevanceAnalysis:", mergedPapers[0]?.abstractRelevanceAnalysis);
+                console.log("[3C-2] first paper sectionRelevanceAnalysis:", mergedPapers[0]?.sectionRelevanceAnalysis);
+              }
 
               if (mergedPapers.length > 0) {
                 finalPapers = mergedPapers;
@@ -263,6 +289,56 @@ export default function ResultsPage() {
         setPapers(finalPapers);
         setDataSource(finalDataSource);
         setWarningMessage(finalWarningMessage);
+
+        // 调用合成分析 API（在论文列表确定后）
+        if (finalPapers.length > 0 && (finalDataSource === "本地 PDF 论文库" || finalDataSource === "AI 相关性判断结果")) {
+          setSynthesisLoading(true);
+
+          fetch("/api/ai/synthesis", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              keywords: requestKeywords,
+              detailDescription: activeCriteria.detailDescription,
+              abstractText: activeCriteria.abstractText,
+              papers: finalPapers.map(p => ({
+                id: p.id,
+                title: p.title,
+                year: p.year,
+                label: p.label,
+                relevanceReason: p.relevanceReason,
+                reviewCategory: p.reviewCategory,
+                supportedClaim: p.supportedClaim,
+                abstractRelevanceAnalysis: p.abstractRelevanceAnalysis,
+                sectionRelevanceAnalysis: p.sectionRelevanceAnalysis,
+              })),
+            }),
+          })
+            .then((res) => res.json())
+            .then((data) => {
+              console.log("[results] synthesis response:", data);
+              if (data.source === "qwen" && data.synthesis) {
+                setSynthesis(data.synthesis);
+                console.log("[results] synthesis 生成成功");
+              } else {
+                console.log("[results] synthesis 返回空或 fallback");
+                setSynthesis(null);
+              }
+            })
+            .catch((err) => {
+              console.error("[results] synthesis 调用错误:", err);
+              setSynthesis(null);
+            })
+            .finally(() => {
+              setSynthesisLoading(false);
+            });
+        } else {
+          // 没有本地检索结果或已经是 mock 数据，跳过合成分析
+          setSynthesis(null);
+          setSynthesisLoading(false);
+        }
 
         // 更新调试信息
         const filteredForDebug = filterPapers(finalPapers, activeTab);
@@ -517,6 +593,9 @@ export default function ResultsPage() {
 
           {!loading && (
             <>
+              {/* AI 综合分析面板 */}
+              <SynthesisPanel synthesis={synthesis} loading={synthesisLoading} />
+
               <ResultSummary
                 activeTab={activeTab}
                 onTabChange={setActiveTab}

@@ -12,12 +12,22 @@ export interface AIRelevanceRequest {
   papers: Array<{
     id: string;
     title: string;
+    abstractSnippet?: string;
+    introSnippet?: string;
+    sectionSnippets?: {
+      methodSnippet?: string;
+      experimentSnippet?: string;
+      datasetSnippet?: string;
+      ablationSnippet?: string;
+      generalizationSnippet?: string;
+      spatialFrequencySnippet?: string;
+    };
   }>;
 }
 
 export interface AIRelevanceResponse {
   results: PaperRelevanceResult[];
-  source: "qwen" | "local-title-fallback";
+  source: "qwen" | "local-title-fallback" | "ai-timeout-fallback";
   shouldFallbackToLocal?: boolean;
   message?: string;
 }
@@ -95,8 +105,14 @@ export async function POST(request: NextRequest) {
       results.length
     );
 
+    // 确保 sectionRelevanceAnalysis 字段透传
+    const resultsWithSectionAnalysis = results.map(r => ({
+      ...r,
+      sectionRelevanceAnalysis: r.sectionRelevanceAnalysis || undefined,
+    }));
+
     return NextResponse.json<AIRelevanceResponse>({
-      results,
+      results: resultsWithSectionAnalysis,
       source: "qwen",
     });
   } catch (error) {
@@ -105,7 +121,18 @@ export async function POST(request: NextRequest) {
     const errorMessage =
       error instanceof Error ? error.message : "未知错误";
 
-    // 任何错误都返回 fallback 响应，不暴露错误细节给前端
+    // Qwen 超时：返回特殊 fallback 标志
+    if (errorMessage === "QWEN_TIMEOUT") {
+      console.log("[ai/relevance] Qwen 超时，返回 ai-timeout-fallback");
+      return NextResponse.json<AIRelevanceResponse>({
+        results: [],
+        source: "ai-timeout-fallback",
+        shouldFallbackToLocal: true,
+        message: "AI 相关性判断超时，当前展示本地检索和已缓存的论文信息。",
+      });
+    }
+
+    // 其他错误：返回 fallback 响应，不暴露错误细节给前端
     return NextResponse.json<AIRelevanceResponse>(
       {
         results: [],

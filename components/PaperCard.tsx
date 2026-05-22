@@ -52,11 +52,38 @@ export default function PaperCard({ paper, onViewDetail }: PaperCardProps) {
         打开论文 PDF
       </a>
 
-      <p className="mt-5 text-base leading-7 text-gray-700">
-        {paper.abstract === "Local PDF file. Abstract extraction is not enabled in this version."
-          ? "当前版本暂未提取 PDF 摘要，后续可接入大模型自动生成摘要与相关性判断。"
-          : paper.abstract}
-      </p>
+      {/* 摘要级相关性分析 */}
+      <div className="mt-5 rounded-lg bg-blue-50 px-5 py-4">
+        <p className="text-sm font-medium text-blue-900">摘要级相关性分析</p>
+        {paper.abstractRelevanceAnalysis ? (
+          <div className="mt-3 space-y-3 text-sm leading-relaxed text-gray-700">
+            <div>
+              <span className="font-medium text-gray-900">用户诉求：</span>
+              <span>{paper.abstractRelevanceAnalysis.userNeed || "暂未生成"}</span>
+            </div>
+            <div>
+              <span className="font-medium text-gray-900">摘要内容：</span>
+              <span>{paper.abstractRelevanceAnalysis.abstractSummary || "暂未生成"}</span>
+            </div>
+            <div>
+              <span className="font-medium text-gray-900">匹配点：</span>
+              <span>{paper.abstractRelevanceAnalysis.matchPoints || "暂未生成"}</span>
+            </div>
+            <div>
+              <span className="font-medium text-gray-900">不足点：</span>
+              <span>{paper.abstractRelevanceAnalysis.limitations || "暂未生成"}</span>
+            </div>
+            <div>
+              <span className="font-medium text-gray-900">最终标签：</span>
+              <span>{paper.abstractRelevanceAnalysis.finalLabelReason || "暂未生成"}</span>
+            </div>
+          </div>
+        ) : (
+          <p className="mt-2 text-sm leading-relaxed text-gray-600">
+            摘要级相关性分析暂未生成。
+          </p>
+        )}
+      </div>
 
       <div className="mt-6 space-y-5">
         <div>

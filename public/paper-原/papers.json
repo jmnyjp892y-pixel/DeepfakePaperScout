@@ -1,0 +1,90 @@
+[
+  {
+    "id": "P001",
+    "file": "P001.pdf",
+    "title": "Beyond Static Artifacts: A Forensic Benchmark for Video Deepfake Reasoning in Vision Language Models",
+    "year": 2026,
+    "abstractSnippet": "Current Vision-Language Models (VLMs) for deepfake detection excel at identifying spatial artifacts but overlook a critical dimension: temporal inconsistencies in video forgeries. Adapting VLMs to reason about these dynamic cues remains a distinct challenge. To bridge this gap, we propose Forensic Answer-Questioning (FAQ), a large-scale benchmark that formulates temporal deepfake analysis as a multiple-choice task.",
+    "introSnippet": "With the rapid rise of AIGC [16–18, 27, 34], the creation of realistic deepfakes has become significantly easier, leading to growing social concerns about their potential risks [9, 19]. Consequently, researchers have begun exploring Vision–Language Models (VLMs) for deepfake detection, leveraging their strong visual understanding acquired through large-scale pre-training [1, 45] and achieved a number of encouraging results.",
+    "metadataStatus": "enriched",
+    "metadataSource": "pdf_first_pages_qwen",
+    "metadataUpdatedAt": "2026-05-22T02:19:25.269Z"
+  },
+  {
+    "id": "P002",
+    "file": "P002.pdf",
+    "title": "Face-D²CL: Multi-Domain Synergistic Representation with Dual Continual Learning for Facial DeepFake Detection",
+    "year": 2026,
+    "abstractSnippet": "The rapid advancement of facial forgery techniques poses severe threats to public trust and information security, making facial DeepFake detection a critical research priority. Continual learning provides an effective approach to adapt facial DeepFake detection models to evolving forgery patterns. However, existing methods face two key bottlenecks in real-world continual learning scenarios: insufficient feature representation and catastrophic forgetting.",
+    "introSnippet": "The rapid development of DeepFake technologies [42] has enabled the creation of highly realistic forged facial content, posing serious threats to information security, public trust, and personal privacy. Malicious applications such as identity impersonation and disinformation further highlight the urgent need for robust and adaptive face forgery detection methods.",
+    "metadataStatus": "enriched",
+    "metadataSource": "pdf_first_pages_qwen",
+    "metadataUpdatedAt": "2026-05-22T02:19:31.302Z"
+  },
+  {
+    "id": "P003",
+    "file": "P003.pdf",
+    "title": "CURVELET-BASED FREQUENCY-AWARE FEATURE ENHANCEMENT FOR DEEPFAKE DETECTION",
+    "year": 2026,
+    "abstractSnippet": "The proliferation of sophisticated generative models has significantly advanced the realism of synthetic facial content, known as deepfakes, raising serious concerns about digital trust. Although modern deep learning-based detectors perform well, many rely on spatial-domain features that degrade under compression. This limitation has prompted a shift toward integrating frequency-domain representations with deep learning to improve robustness.",
+    "introSnippet": "The rapid advancement of artificial intelligence, particularly in the area of generative modelling, has led to the emergence of highly convincing facial forgeries, commonly known as deepfakes. These synthetic images and videos are designed to imitate the appearance, expressions, and behaviors of real individuals with such realism that even human observers often struggle to distinguish them from authentic content.",
+    "metadataStatus": "enriched",
+    "metadataSource": "pdf_first_pages_qwen",
+    "metadataUpdatedAt": "2026-05-22T02:19:37.986Z"
+  },
+  {
+    "id": "P004",
+    "file": "P004.pdf",
+    "title": "Towards Generalizable Deepfake Image Detection with Vision Transformers",
+    "year": 2026,
+    "abstractSnippet": "In today’s day and age, we face a challenge in detecting deepfake images because of the fast evolution of modern generative models and the poor generalization capability of existing methods. In this paper, we use an ensemble of fine-tuned vision transformers like DINOv2, AIMv2 and OpenCLIP’s ViT-L/14 to create generalizable method to detect deepfakes. We use the DF-Wild dataset released as part of the IEEE SP Cup 2025, because it uses a challenging and diverse set of manipulations and generation techniques.",
+    "introSnippet": "Generative models today, have become an important part of a lot of applications across many industries. Synthetic data in many forms like audio, video and text has become widespread. Among the most concerning developments is the rise of deepfake facial imagery, which uses intricate generative algorithms to produce highly realistic but entirely fabricated human faces.",
+    "metadataStatus": "enriched",
+    "metadataSource": "pdf_first_pages_qwen",
+    "metadataUpdatedAt": "2026-05-22T02:19:45.178Z"
+  },
+  {
+    "id": "P005",
+    "file": "P005.pdf",
+    "title": "Unveiling Deepfakes: A Frequency-Aware Triple Branch Network for Deepfake Detection",
+    "year": 2026,
+    "abstractSnippet": "Advanced deepfake technologies are blurring the lines between real and fake, presenting both revolutionary opportunities and alarming threats. While it unlocks novel applications in fields like entertainment and education, its malicious use has sparked urgent ethical and societal concerns ranging from identity theft to the dissemination of misinformation. To tackle these challenges, feature analysis using frequency features has emerged as a promising direction for deepfake detection.",
+    "introSnippet": "THE advancement of deep learning has propelled the growth of deepfake technology [1]–[3], which allows the effortless creation of highly realistic fake videos that are nearly indistinguishable by the human eye [4]–[9]. While deepfake technology holds promise in benign domains like entertainment and education, its potential for malicious use has raised profound societal and ethical issues [10], [11], such as identity fraud, misinformation dissemination, and privacy infringement.",
+    "metadataStatus": "enriched",
+    "metadataSource": "pdf_first_pages_qwen",
+    "metadataUpdatedAt": "2026-05-22T02:19:52.456Z"
+  },
+  {
+    "id": "P006",
+    "file": "P006.pdf",
+    "title": "Robust Deepfake Detection: Mitigating Spatial Attention Drift via Calibrated Complementary Ensembles",
+    "year": 2026,
+    "abstractSnippet": "Current deepfake detection models achieve state-of-the-art performance on pristine academic datasets but suffer severe spatial attention drift under real-world compound degradations, such as blurring and severe lossy compression. To address this vulnerability, we propose a foundation-driven forensic framework that integrates an extreme compound degradation engine with a structurally constrained, multi-stream architecture.",
+    "introSnippet": "Recent advancements in deepfake detection prioritize zero-shot generalization to combat the rapid evolution of generative models. To avoid overfitting to specific generator fingerprints, the field has largely pivoted toward large-scale foundation models [9, 12, 37, 39], whose rich representational spaces provide strong zero-shot priors.",
+    "metadataStatus": "enriched",
+    "metadataSource": "pdf_first_pages_qwen",
+    "metadataUpdatedAt": "2026-05-22T02:19:58.470Z"
+  },
+  {
+    "id": "P007",
+    "file": "P007.pdf",
+    "title": "Deepfake Detection in Social Media: A Temporal Artifact Analysis Using 3D Convolutional Neural Networks",
+    "year": 2026,
+    "abstractSnippet": "Synthetic facial videos have proliferated across social media faster than platform moderation can respond, raising the cost of disinformation and identity-based attacks. Frame-level deepfake detectors degrade sharply as generator quality increases; high-quality 128×128 GAN output cuts spatial-only accuracy by five percentage points while leaving temporal inconsistencies largely intact. We address this gap with a 3D Convolutional Neural Network detector based on R3D-18, trained with a composite loss that combines binary cross-entropy with a temporal-consistency regularizer.",
+    "introSnippet": "Synthetic facial videos have spread widely across social media since GAN-based generation tools became accessible to non-expert users [1]. A convincing deepfake can be produced in minutes; once uploaded, platform recommendation algorithms accelerate its reach before any moderation can act.",
+    "metadataStatus": "enriched",
+    "metadataSource": "pdf_first_pages_qwen",
+    "metadataUpdatedAt": "2026-05-22T02:20:05.714Z"
+  },
+  {
+    "id": "P008",
+    "file": "P008.pdf",
+    "title": "Scalable, Energy-Efficient Optical-Neural Architecture for Multiplexed Deepfake Video Detection",
+    "abstractSnippet": "The rapid proliferation of AI-generated visual media has created an urgent need for efficient, trustworthy deepfake detection systems. However, existing deep learning–based detection methods rely on computationally intensive and energy-demanding inference algorithms, limiting their scalability. Here, we present a hybrid digital–analog deepfake video detection framework that combines a lightweight digital front-end with a spatially multiplexed optical decoding back-end for massively parallel analog inference through a programmable spatial light modulator.",
+    "introSnippet": "Recent advances in artificial intelligence have enabled the large-scale generation of synthetic visual content, commonly referred to as AI-generated content (AIGC) [1-6]. Modern generative models, including GAN-based face manipulation methods and more recent diffusion- and transformer-based video synthesis engines, can produce highly realistic images and videos that increasingly challenge human perception, allowing synthetic media to be created and disseminated at an unprecedented scale [7-10].",
+    "year": 2026,
+    "metadataStatus": "enriched",
+    "metadataSource": "pdf_first_pages_qwen",
+    "metadataUpdatedAt": "2026-05-22T02:20:14.623Z"
+  }
+]

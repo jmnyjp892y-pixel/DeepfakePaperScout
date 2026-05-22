@@ -1,9 +1,15 @@
 import type { Paper } from "@/types/paper";
+import { loadPaperSectionsFromCache } from "@/lib/paperSections";
 
 export type LocalPaperMetadata = {
   id: string;
   file: string;
   title: string;
+  year?: number;
+  abstractSnippet?: string;
+  introSnippet?: string;
+  metadataStatus?: string;
+  metadataSource?: string;
 };
 
 type SearchParams = {
@@ -117,9 +123,25 @@ function paperToFullPaper(
   metadata: LocalPaperMetadata,
   score: number,
 ): Paper {
-  const year = extractYearFromTitle(metadata.title);
+  const year = metadata.year ?? extractYearFromTitle(metadata.title);
   const encodedFile = encodeURIComponent(metadata.file);
   const pdfPath = `/paper/${encodedFile}`;
+
+  // 使用 abstractSnippet 作为摘要，如果没有则使用占位文案
+  const abstract = metadata.abstractSnippet && metadata.abstractSnippet.trim()
+    ? metadata.abstractSnippet
+    : "Local PDF file. Abstract extraction is not enabled in this version.";
+
+  // 尝试加载局部章节片段缓存
+  const sectionsCache = loadPaperSectionsFromCache(metadata.id);
+  const sectionSnippets = sectionsCache ? {
+    methodSnippet: sectionsCache.sections.methodSnippet || undefined,
+    experimentSnippet: sectionsCache.sections.experimentSnippet || undefined,
+    datasetSnippet: sectionsCache.sections.datasetSnippet || undefined,
+    ablationSnippet: sectionsCache.sections.ablationSnippet || undefined,
+    generalizationSnippet: sectionsCache.sections.generalizationSnippet || undefined,
+    spatialFrequencySnippet: sectionsCache.sections.spatialFrequencySnippet || undefined,
+  } : undefined;
 
   return {
     id: metadata.id,
@@ -128,11 +150,17 @@ function paperToFullPaper(
     year,
     arxivLink: pdfPath,
     label: score >= 5 ? "strong" : "extended",
-    abstract: "Local PDF file. Abstract extraction is not enabled in this version.",
+    abstract,
+    abstractSnippet: metadata.abstractSnippet,
+    introSnippet: metadata.introSnippet,
     relevanceReason: buildRelevanceReason(metadata.title, score),
     reviewCategory: "本地论文标题检索结果",
     supportedClaim: buildSupportedClaim(metadata.title),
     citation: `Unknown Authors. (${year || "Unknown Year"}). ${metadata.title}. Local PDF.`,
+    metadataStatus: metadata.metadataStatus as "enriched" | "pending" | undefined,
+    metadataSource: metadata.metadataSource,
+    sectionSnippets,
+    sectionsStatus: sectionsCache ? sectionsCache.extractionStatus : undefined,
   };
 }
 
@@ -206,7 +234,7 @@ export async function searchLocalPapers(params: SearchParams): Promise<Paper[]> 
   const endYear = params.endYear ? Number.parseInt(params.endYear, 10) : null;
 
   const filteredPapers = scoredPapers.filter(({ metadata }) => {
-    const year = extractYearFromTitle(metadata.title);
+    const year = metadata.year ?? extractYearFromTitle(metadata.title);
     if (year === 0) return true; // 无法提取年份的保留
 
     if (startYear !== null && !Number.isNaN(startYear) && year < startYear) {
